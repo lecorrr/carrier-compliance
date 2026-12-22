@@ -1,0 +1,23 @@
+# PostgreSQL for the local stack and the tests. The rest of the stack runs in the AWS emulator:
+# make up.
+name: carrier-compliance
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make env first}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-55440}:5432"
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  postgres:
