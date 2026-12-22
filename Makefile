@@ -16,7 +16,7 @@ help:
 	@echo "up        run the whole system here: PostgreSQL, the AWS emulator, the real CDK stacks"
 	@echo "broker    add a brokerage: make broker NAME='Acme Freight' EMAIL=you@example.com"
 	@echo "smoke     play through the product on the running stack"
-	@echo "drill     break the running stack in seven ways and watch it recover"
+	@echo "drill     break the running stack in eight ways and watch it recover"
 	@echo "down      stop everything (the database is kept)"
 	@echo "evaluate  measure how well the real model reads certificates (needs an OpenAI key)"
 	@echo "check     everything CI runs: format, lint, import rules, types, tests, coverage"

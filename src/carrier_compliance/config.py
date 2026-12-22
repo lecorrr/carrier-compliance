@@ -1,7 +1,8 @@
 import os
 from typing import Literal, Self
+from urllib.parse import urlsplit
 
-from pydantic import SecretStr, ValidationError, model_validator
+from pydantic import SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from carrier_compliance.core.errors import ConfigError
@@ -41,6 +42,14 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-6-luna"
     federal_base_url: str = BASE_URL
     allow_private_webhooks: bool = False
+
+    @field_validator("federal_base_url")
+    @classmethod
+    def _is_an_address(cls, value: str) -> str:
+        address = urlsplit(value)
+        if address.scheme not in ("http", "https") or not address.hostname:
+            raise ValueError("expected http://host or https://host")
+        return value
 
     @model_validator(mode="after")
     def _nothing_unsafe_in_production(self) -> Self:

@@ -2,15 +2,19 @@
 person on call would see. Every drill checks its outcome, so a change that makes the system
 less robust fails here.
 
-    python -m scripts.drill                    all of them, about two minutes
+    python -m scripts.drill                    all of them, about three minutes
     python -m scripts.drill federal-outage     only this one
 """
 
 import argparse
 import asyncio
+import contextlib
+import io
 import json
+import threading
 import time
-from collections.abc import Awaitable, Callable
+from collections import Counter
+from collections.abc import Awaitable, Callable, Iterator
 from datetime import UTC, datetime
 from typing import Any
 
@@ -22,6 +26,7 @@ from carrier_compliance.core.ids import new_id
 from carrier_compliance.services.checks import US_EASTERN
 from samples.certificates import draw, good_sheet
 from samples.world import HARBOR_POINT, PRAIRIE_WIND, SILVER_CREEK
+from scripts.deploy import cdk
 from scripts.local import DATABASE, FEDERAL_PORT, connect_as_admin, use_emulator
 from scripts.receiver import Receiver
 from scripts.smoke import Session, connect, send_certificate, sign_up
@@ -76,6 +81,31 @@ class Lab:
 
     def drop_dead_letters(self, queue: str) -> None:
         self._sqs.purge_queue(QueueUrl=self.stack.outputs[f"{queue}DeadLettersUrl"])
+
+    def live_version(self) -> str:
+        """The version of the API that gets the traffic."""
+        answer = boto3.client("lambda").get_alias(
+            FunctionName="carrier-compliance-local-api", Name="live"
+        )
+        return answer["FunctionVersion"]
+
+    @contextlib.contextmanager
+    def client_that_keeps_calling(self) -> Iterator[Counter[int]]:
+        """Counts what a client gets that calls the API five times a second."""
+        answers: Counter[int] = Counter()
+        is_over = threading.Event()
+
+        def call() -> None:
+            while not is_over.wait(0.2):
+                answers[self.session.http.get("/health/ready").status_code] += 1
+
+        client = threading.Thread(target=call)
+        client.start()
+        try:
+            yield answers
+        finally:
+            is_over.set()
+            client.join()
 
     def logged(self, function: str, message: str) -> list[dict[str, Any]]:
         """This drill's log lines of one function that contain the text."""
@@ -237,6 +267,33 @@ def crash_after_commit(lab: Lab) -> None:
         lab.say("it reached the webhook, once")
 
 
+def broken_release(lab: Lab) -> None:
+    """A release with a typo in a setting goes out while a client keeps calling."""
+    version = lab.live_version()
+    with lab.client_that_keeps_calling() as answers:
+        went_through = _release(federal_base_url="http//127.0.0.1")
+        expect(not went_through, "the broken release went through; make up repairs it")
+        lab.say("released, refused and undone")
+    (*_, line) = lab.logged("release", "new version is not ready")
+    lab.say(f"the new version was asked and said: {line['reason'][:100]}")
+    expect(set(answers) == {200}, answers)
+    lab.say(f"the client called {answers.total()} times and always got an answer")
+    expect(lab.live_version() == version, lab.live_version())
+    path = lab.add_carrier(PRAIRIE_WIND)
+    lab.say(
+        f"version {version} still answers, checks work: {lab.wait_until_checked(path, seconds=30)}"
+    )
+
+
+def _release(**settings: str) -> bool:
+    with contextlib.redirect_stdout(io.StringIO()):
+        try:
+            cdk("deploy", "carrier-compliance-local-service", stage="local", context=settings)
+        except SystemExit:
+            return False
+    return True
+
+
 async def _as_admin(work: Callable[[asyncpg.Connection], Awaitable[None]]) -> None:
     connection = await connect_as_admin()
     try:
@@ -266,6 +323,7 @@ DRILLS: dict[str, Callable[[Lab], None]] = {
         receiver_down,
         database_down,
         crash_after_commit,
+        broken_release,
     )
 }
 

@@ -44,7 +44,7 @@ newer.
 make env install
 make up        # PostgreSQL, the AWS emulator and the CDK stacks, about a minute
 make smoke     # plays through the product: sign-up, checks, a certificate, webhooks
-make drill     # breaks it in seven ways and watches it recover, about two minutes
+make drill     # breaks it in eight ways and watches it recover, about three minutes
 ```
 
 `make up` prints the address of the API reference. To use it by hand, add a brokerage and follow

@@ -133,6 +133,17 @@ def test_local_shortcuts_are_refused_in_production(
         build_settings({})
 
 
+@pytest.mark.parametrize("value", ["http//127.0.0.1:8099", "data.example.gov", "https://", ""])
+def test_an_address_with_a_typo_stops_the_start(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    """And not the first request much later. A release with it then never gets any traffic."""
+    for key, setting in {**REQUIRED, "CC_FEDERAL_BASE_URL": value}.items():
+        monkeypatch.setenv(key, setting)
+    with pytest.raises(ConfigError, match=r"CC_FEDERAL_BASE_URL.*expected http"):
+        build_settings({})
+
+
 def test_a_function_reads_only_the_secrets_it_names(monkeypatch: pytest.MonkeyPatch) -> None:
     assert secrets_to_read() is None
     monkeypatch.setenv("CC_SECRETS_PREFIX", "/carrier-compliance/prod")
