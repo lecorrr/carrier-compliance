@@ -50,7 +50,7 @@ A message failed at every attempt, and nothing tries it again. What has not happ
 
 | Queue | Consequence |
 |---|---|
-| `checks` | Up to 50 carriers were not checked. The next daily run tries them again |
+| `checks` | The carriers in the message were not checked: one, if only its own rows are odd, or up to 50. The next daily run tries them again |
 | `certificates` | An uploaded certificate was not read |
 | `announcements` | One change was announced to nobody |
 | `orders` | One change did not reach one webhook |
@@ -70,8 +70,9 @@ A message failed at every attempt, and nothing tries it again. What has not happ
    | display @timestamp, message_id, attempt, exception
    ```
 
-   - `FederalFormatError`: the federal portal changed something. `make contract` shows what.
-     Correct `src/carrier_compliance/federal/client.py` and release.
+   - `FederalFormatError`: the federal portal changed something, for everybody or in the rows of the
+     carrier it names. `make contract` counts the rows that do not fit. Correct
+     `src/carrier_compliance/federal/` and release.
    - `ConfigError`: the message names the setting.
    - `ValidationError`: the message itself is broken.
 3. When the cause is gone, send them back. Repeating any of this work is safe.
@@ -140,6 +141,21 @@ On GitHub: Actions, deploy, the run of the previous tag, "Re-run all jobs". Or f
 ```bash
 git checkout v0.1.0 && make install deploy
 ```
+
+## Many carriers went to review at once
+
+No alarm for this one; a broker will tell you. The reason they see is `register_entry_missing`.
+
+1. Does its message say that the previous register "could not be read"? In the log group of `check`:
+
+   ```
+   filter message = "the previous register is gone" | stats count(*) as times by reason
+   ```
+
+   Then the portal no longer offers the dataset that was closed in May 2026. Look for its successor on
+   data.transportation.gov and correct `PREVIOUS` in `src/carrier_compliance/federal/client.py`.
+   Without one these carriers stay with a person, which is right.
+2. Otherwise the current register has lost entries. `make contract` tells if it is most of them.
 
 ## Following one request
 

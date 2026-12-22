@@ -5,7 +5,7 @@
 | Package | Owns | May use |
 |---|---|---|
 | `core` | The rules: what a record, a certificate and a broker's requirements add up to. Names, tokens, signatures, retry times. No files, network, database or clock | nothing here |
-| `federal` | The three datasets of the federal register: query, columns, parsing | `core` |
+| `federal` | The federal register, current and previous, in four datasets: query, columns, parsing | `core` |
 | `reader` | Text from a PDF, and a certificate from the text: with OpenAI, or with a template for the invented ones | `core` |
 | `db` | PostgreSQL: tables, queries, row-level security | `core` |
 | `aws` | S3, SQS, EventBridge, DynamoDB, Parameter Store, logs and metrics | `core` |
@@ -25,7 +25,7 @@ certificates, the federal stand-in), `scripts` (local stack, deployment, drills)
 1. `POST /v1/carriers` saves the carrier as `unchecked` and puts its USDOT number on the checks
    queue. The daily run at 09:00 New York time puts every watched number there, 50 to a message,
    each number once however many brokers watch it.
-2. The check function asks the federal register for all numbers of a message in three queries, one
+2. The check function asks the federal register for all numbers of a message in four queries, one
    per dataset, and keeps the records in DynamoDB.
 3. For each broker that watches a number, `core.rules.assess` turns the record, the accepted
    certificate and the broker's requirements into findings. The worst finding sets the status.
@@ -35,6 +35,12 @@ certificates, the federal stand-in), `scripts` (local stack, deployment, drills)
 A record is judged as a whole. When the register does not answer, or answers in a new format, the
 carrier keeps its last status and the time of its last check; it never turns into "not registered"
 because a query failed. After 26 hours without a check an alarm rings.
+
+Nor does it turn into "not registered" only because the current register does not list it. That
+register opened in May 2026 and has 145,737 of the 379,061 carriers the previous one showed as
+authorized. So the previous one is asked as well. If it showed an active authority, the carrier goes
+to a person, with the address of the government's own lookup. If it did not, or never heard of the
+number, the carrier is blocked: authorities granted since then do appear in the current register.
 
 ## How a certificate is read
 
@@ -75,6 +81,8 @@ late older message.
 | The federal register or OpenAI is down | The message returns to its queue: after 1, 5, 15 and 30 minutes |
 | The answer has a new format, a message is broken, a setting is wrong | Waiting would not help: five quick attempts, then the dead-letter queue and an alarm |
 | One message of a batch fails | Only that one returns |
+| The federal rows of one carrier make no sense | The other carriers of its message are checked. It goes into a message of its own, and that one fails as above |
+| The previous federal register disappears from the portal | The checks go on. A carrier the current one does not list goes to a person |
 | A message or an upload event arrives twice | Expensive work is claimed in DynamoDB first, with a lease, and is done once |
 | A customer's webhook fails | Seven attempts: after 30 s, 2, 10 and 30 minutes, 2 and 6 hours. Then "gave up" in the delivery log, without an alarm, because it is not ours to repair |
 | PostgreSQL is unreachable | The API answers 503 with `Retry-After`; messages return to their queues |
@@ -94,7 +102,7 @@ federal portal and OpenAI answer; customers choose addresses that we call.
 | Guessing passwords | Argon2id, 15 characters or more, limits per address and per account, the same answer and time for an unknown account |
 | A stolen refresh token | It works once. Using an old one ends the whole session |
 | A stolen API key | It can never decide on a certificate, invite people or manage webhooks |
-| An altered or invented certificate | Accepted without a person only if the insurer's federal filing has the same policy. The cargo limit has no such filing and rests on the certificate |
+| An altered or invented certificate | Accepted without a person only if the insurer's federal filing has the same policy and no newer one has replaced it. The cargo limit has no such filing and rests on the certificate |
 | A certificate with instructions for the model | The model has no tools and fills in a form. The values are checked against the page, and the federal comparison does not involve the model. `make evaluate` includes such pages |
 | A webhook address inside AWS or on localhost | Only public addresses are called, over the address that was checked, so a changed DNS answer does not help. No redirects are followed |
 | Forged webhooks at the customer | HMAC signature with a secret per endpoint, encrypted in the database with AES-256-GCM |

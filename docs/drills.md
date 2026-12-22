@@ -69,6 +69,31 @@ released, then 0.1.0 again. That took 24 seconds, the newer schema stayed, and `
 
 ## What went wrong on the way, and what changed
 
+**Most carriers would have been blocked by mistake.** *Seen in the first `make contract` against the
+real portal.* The test asked for fifty numbers in a row and expected an active carrier among them.
+There was none. The query was right and the expectation wrong: the federal register that opened in May
+2026 does not list most of the older carriers. It has 145,737 of the 379,061 that the closed one showed
+as authorized. Of ten carriers that the government's own lookup called authorized in December 2026, it
+has three, and the closed register has all ten. Version 0.1.0 would have blocked the other seven as
+"not registered". Now the closed register is asked as well, and a carrier that only it lists goes to a
+person. Test: `test_a_carrier_the_current_register_misses_goes_to_a_person`.
+
+**Three more assumptions about the federal data were wrong.** *Seen right after, by letting the portal
+count all its rows instead of looking at a few.*
+
+- 295 suspension notices do not say when they take effect. One of them failed the whole message, so up
+  to fifty carriers would have gone unchecked, every day. Such a notice now counts from 30 days after it
+  was served, like 99.7% of the others, and a carrier with odd rows no longer holds up the rest.
+- For 5,009 active carriers the register states a required insurance of $0, and 441 of them have $0 on
+  file. That passed as enough. Now the federal minimum of $300,000 always applies.
+- About 950 carriers still have a policy in the list that another one has replaced. An old certificate
+  with new dates on it would have matched. Now only the newest policy of a layer counts, which is also
+  how the register adds up its own total.
+
+`make contract` was wrong in the same way as the code: it looked at a few rows and hoped they were
+typical. Now it lets the portal count every row that would surprise the code, and takes its carriers
+from the portal's own answer.
+
 **A closed database looked like a bug of ours.** *Seen in the database drill.* The API answered 500
 instead of 503, so clients would not have tried again, and the person on call would have looked for a
 bug. Cause: only a connection lost in the middle was treated as an outage. A server that refuses new

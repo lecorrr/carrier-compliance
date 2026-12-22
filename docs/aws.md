@@ -96,11 +96,11 @@ gh variable set ALARM_EMAIL --env aws --body you@example.com
 ## 6. The first release
 
 ```bash
-git tag v0.1.0
+git tag v0.1.1
 ```
 
 ```bash
-git push origin v0.1.0
+git push origin v0.1.1
 ```
 
 The deploy workflow runs all checks, waits for your review, deploys, and asks the new API whether

@@ -54,8 +54,8 @@ the invitation it prints:
 make broker NAME="Acme Freight" EMAIL=you@example.com
 ```
 
-The local stack uses no outside service. The federal data comes from a stand-in with seven
-invented carriers, USDOT 99000001 to 99000007, and certificates are read by a template instead of
+The local stack uses no outside service. The federal data comes from a stand-in with eight
+invented carriers, USDOT 99000001 to 99000008, and certificates are read by a template instead of
 a model. `make` lists the other commands.
 
 ## What is inside
@@ -63,18 +63,23 @@ a model. `make` lists the other commands.
 | | |
 |---|---|
 | Accounts | Sign-in with rotating refresh tokens, three roles, scoped API keys, invitations. Each broker's data is separated by PostgreSQL row-level security |
-| Checks | 17 kinds of finding from federal records, the certificate and the broker's own requirements, in one pure function: `core/rules.py` |
+| Checks | 18 kinds of finding from federal records, the certificate and the broker's own requirements, in one pure function: `core/rules.py` |
 | Certificates | Uploaded straight to S3 with a signed form. A value counts only if it is printed in the document. Accepted without a person only when the insurer's federal filing agrees |
 | Webhooks | Signed by the [Standard Webhooks](https://www.standardwebhooks.com/) scheme, seven attempts over about nine hours, a delivery log, no calls to private addresses |
 | Infrastructure | Four CDK stacks, least-privilege roles, ten alarms that each open a page of the runbook, releases that check the new version before it gets traffic |
 | Pipeline | Every push deploys the real stacks to the emulator, runs the tests, the smoke test and the drills. A tag deploys to AWS without a stored key |
 
-Version 0.1.0 has run on the emulator. Not yet done: running it on AWS, asking the real federal
-portal (`make contract`), and measuring how well the real model reads (`make evaluate`).
+Version 0.1.1 has run on the emulator, and its questions were checked against the real federal
+portal, which `make contract` repeats. Not yet done: running it on AWS, and measuring how well the
+real model reads (`make evaluate`).
 
-It helps a broker to decide and does not decide in the broker's place. The federal register holds
-no cargo policies of general freight carriers, so a cargo limit is only as good as the
-certificate it is printed on.
+It helps a broker to decide and does not decide in the broker's place:
+
+- The federal register that opened in May 2026 does not list most of the carriers that were
+  authorized before. Such a carrier is looked up in the register before it and at best goes to a
+  person. It is never cleared automatically.
+- The register holds no cargo policies of general freight carriers, so a cargo limit is only as good
+  as the certificate it is printed on.
 
 ## More
 
