@@ -29,6 +29,8 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    # For `aws login`, the sign-in without a stored key. Lambda does not need the extra.
+    "boto3[crt]>=1.44,<2",
     "coverage[toml]>=7.17,<8",
     "fpdf2>=2.8,<3",
     "hypothesis>=6.170,<7",
