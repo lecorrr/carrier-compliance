@@ -1,0 +1,159 @@
+[project]
+name = "carrier-compliance"
+version = "0.1.0"
+description = "Checks US trucking companies for freight brokers: federal operating authority, insurance on file and the certificate they send, at onboarding and every day after"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "alembic>=1.20,<2",
+    "argon2-cffi>=25.1",
+    "asyncpg>=0.32,<0.33",
+    "aws-lambda-powertools>=3.40,<4",
+    "boto3>=1.44,<2",
+    "certifi>=2026.10",
+    "cryptography>=46",
+    "fastapi>=0.165,<0.169",
+    "httpx>=0.29,<0.30",
+    "mangum>=0.22,<0.23",
+    "openai>=3.60,<4",
+    "pydantic>=2.14,<3",
+    "pydantic-settings>=2.16,<3",
+    "pyjwt>=2.15,<3",
+    "pypdf>=7.1,<8",
+    "sqlalchemy[asyncio]>=2.1.9,<2.2",
+    # Lambda's image has no time zone database of its own.
+    "tzdata>=2026.1",
+]
+
+[dependency-groups]
+dev = [
+    "coverage[toml]>=7.17,<8",
+    "fpdf2>=2.8,<3",
+    "hypothesis>=6.170,<7",
+    "import-linter>=2.5,<3",
+    "mypy>=2.4,<3",
+    "pytest>=9.2,<10",
+    "pytest-asyncio>=1.5,<2",
+    "respx>=0.23,<0.24",
+    "ruff>=0.17,<0.18",
+    "types-boto3[cloudformation,cloudwatch,codedeploy,dynamodb,events,lambda,logs,s3,sqs,ssm]>=1.44",
+    "uvicorn>=0.54,<0.55",
+]
+# AWS on this machine, started by scripts/local.py in an environment of its own.
+emulator = ["ministack>=1.5,<2"]
+infra = [
+    "aws-cdk-lib>=2.270,<3",
+    "cdk-nag>=3.0,<4",
+    "constructs>=10.8,<11",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.20,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv]
+default-groups = ["dev", "infra"]
+# A release that turns out to be malicious is usually pulled within days.
+exclude-newer = "7 days"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "W", "I", "B", "UP", "SIM", "RUF", "C90", "PL", "PT", "RET", "BLE", "S",
+    "ASYNC", "DTZ", "PTH", "T20", "PERF",
+]
+ignore = ["PLR2004", "PLC0415"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+# Services take their collaborators as keyword-only arguments; 8 keeps that readable.
+max-args = 8
+
+[tool.ruff.lint.per-file-ignores]
+# PT012: what raises is often the end of the transaction, so the block holds its statements.
+"tests/**" = ["PT012", "S101", "S105", "S106", "S603", "S607", "PLR0913"]
+"scripts/**" = ["T20", "S603", "S607"]
+"infra/**" = ["S101"]
+"samples/**" = ["S311"]
+
+[tool.mypy]
+strict = true
+python_version = "3.13"
+plugins = ["pydantic.mypy"]
+files = ["src", "samples", "tests", "scripts", "infra"]
+
+[[tool.mypy.overrides]]
+module = ["asyncpg.*", "fpdf.*"]
+ignore_missing_imports = true
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+[tool.pytest.ini_options]
+addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config", "-ra", "-m", "not live"]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+markers = [
+    "integration: needs PostgreSQL and the AWS emulator (TEST_DATABASE_ADMIN_URL, TEST_AWS_ENDPOINT_URL)",
+    "live: calls data.transportation.gov or OpenAI",
+]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+branch = true
+concurrency = ["thread", "greenlet"]  # SQLAlchemy's async sessions run in greenlets
+source = ["carrier_compliance"]
+# Migrations run through the operations function against a real database, outside coverage.
+omit = ["*/carrier_compliance/migrations/*"]
+
+[tool.coverage.report]
+fail_under = 95
+show_missing = true
+skip_covered = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]
+
+[tool.importlinter]
+root_package = "carrier_compliance"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers: entry points, API, wiring, services, adapters, core"
+type = "layers"
+layers = [
+    "carrier_compliance.entrypoints",
+    "carrier_compliance.api",
+    "carrier_compliance.container",
+    "carrier_compliance.services",
+    "carrier_compliance.aws | carrier_compliance.db | carrier_compliance.federal | carrier_compliance.outbound | carrier_compliance.reader | carrier_compliance.security",
+    "carrier_compliance.core",
+]
+
+[[tool.importlinter.contracts]]
+name = "Adapters do not import each other"
+type = "independence"
+modules = [
+    "carrier_compliance.aws",
+    "carrier_compliance.db",
+    "carrier_compliance.federal",
+    "carrier_compliance.outbound",
+    "carrier_compliance.reader",
+    "carrier_compliance.security",
+]
+
+[[tool.importlinter.contracts]]
+name = "The core does no I/O"
+type = "forbidden"
+source_modules = ["carrier_compliance.core"]
+forbidden_modules = ["asyncpg", "aws_lambda_powertools", "boto3", "botocore", "fastapi", "httpx", "openai", "pypdf", "sqlalchemy"]
