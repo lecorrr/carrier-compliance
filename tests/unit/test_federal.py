@@ -24,6 +24,7 @@ from carrier_compliance.federal.client import (
     FILINGS,
     NOTICES,
     PREVIOUS,
+    Dataset,
     FederalRegister,
 )
 from carrier_compliance.federal.parse import (
@@ -368,10 +369,106 @@ async def test_a_query_is_never_unbounded(http: httpx.AsyncClient, count: int) -
         await register(http).fetch(list(range(count)))
 
 
+# What the code takes for granted, turned round: the rows that would surprise it. The portal
+# counts them itself, so this covers every row it has.
+SURPRISES = {
+    "an authority without a number, a type or a plain status": (
+        AUTHORITIES,
+        "usdot_number is null or op_auth_type is null or op_auth_status is null "
+        "or op_auth_status not in ('Active','Inactive','Pending','Withdrawn')",
+    ),
+    "a number written with leading zeros": (AUTHORITIES, "starts_with(usdot_number, '0')"),
+    "a cargo flag other than Y and N": (
+        AUTHORITIES,
+        "cargo_req is null or cargo_file is null "
+        "or cargo_req not in ('Y','N') or cargo_file not in ('Y','N')",
+    ),
+    "a filing form nobody has looked at": (
+        FILINGS,
+        "ins_form_code is null or ins_form_code not in ('BMC-34','BMC-35','BMC-82','BMC-83',"
+        "'BMC-84','BMC-85','BMC-91','BMC-91X')",
+    ),
+    "a filing without a readable day": (
+        FILINGS,
+        "effective_date is null or trans_date is null "
+        "or length(effective_date) != 8 or length(trans_date) != 8",
+    ),
+    "a notice of a third kind": (
+        NOTICES,
+        "order1_type_desc is null or order1_type_desc not in "
+        "('Operating Authority Involuntary Suspension Notice',"
+        "'Notice Of Operating Authority Voluntary Suspension')",
+    ),
+    "a notice without a readable day": (
+        NOTICES,
+        "order1_serve_date is null or length(order1_serve_date) != 8 "
+        "or length(order1_effective_date) != 8",
+    ),
+    "a change in the register that was closed": (
+        PREVIOUS,
+        "dot_number is null or length(dot_number) != 8 "
+        "or common_stat is null or common_stat not in ('A','I','N') "
+        "or contract_stat is null or contract_stat not in ('A','I','N') "
+        "or property_chk is null or property_chk not in ('Y','N')",
+    ),
+}
+HAULS_FREIGHT = (
+    "op_auth_type = 'Motor Carrier of Property (Except Household Goods)' "
+    "and op_auth_status = 'Active'"
+)
+
+
+@pytest.fixture
+async def portal() -> AsyncIterator[httpx.AsyncClient]:
+    """Counting all rows takes the portal a moment."""
+    async with httpx.AsyncClient(timeout=60) as client:
+        yield client
+
+
+async def ask(portal: httpx.AsyncClient, dataset: Dataset, **query: str) -> list[dict[str, str]]:
+    params = {f"${name}": value for name, value in query.items()}
+    response = await portal.get(f"{BASE_URL}/{dataset.id}.json", params=params)
+    assert response.is_success, f"{dataset.name}: HTTP {response.status_code} {response.text}"
+    rows: list[dict[str, str]] = response.json()
+    return rows
+
+
 @pytest.mark.live
-async def test_the_real_portal_still_has_every_column(http: httpx.AsyncClient) -> None:
-    """Asks for fifty numbers in a row and prints nothing about them. When the portal renames a
-    column or retires a dataset, this fails with the reason."""
-    records = await FederalRegister(http, clock=lambda: NOW).fetch(range(2_200_000, 2_200_050))
-    assert len(records) == 50
-    assert any(record.authorities for record in records.values())
+@pytest.mark.parametrize("surprise", SURPRISES)
+async def test_no_row_of_the_real_portal_is_a_surprise(
+    portal: httpx.AsyncClient, surprise: str
+) -> None:
+    dataset, where = SURPRISES[surprise]
+    assert await ask(portal, dataset, select="count(*) as rows", where=where) == [{"rows": "0"}]
+
+
+@pytest.mark.live
+async def test_the_real_portal_still_lists_most_of_the_trade(portal: httpx.AsyncClient) -> None:
+    """There were 165,958 in December 2026. An emptied dataset or another spelling of the
+    authority would leave none."""
+    (answer,) = await ask(portal, AUTHORITIES, select="count(*) as rows", where=HAULS_FREIGHT)
+    assert int(answer["rows"]) > 100_000
+
+
+@pytest.mark.live
+async def test_real_carriers_come_through_the_client(portal: httpx.AsyncClient) -> None:
+    """The portal names the carriers, so nothing here depends on one that may lose its
+    authority tomorrow."""
+
+    async def numbers(dataset: Dataset, where: str, limit: int) -> set[int]:
+        rows = await ask(portal, dataset, select=dataset.key, where=where, limit=str(limit))
+        return {int(row[dataset.key]) for row in rows}
+
+    listed = await numbers(AUTHORITIES, HAULS_FREIGHT, 20)
+    before = await numbers(PREVIOUS, "common_stat = 'A' and property_chk = 'Y'", 20)
+    undated = await numbers(
+        NOTICES, "order1_effective_date is null and op_auth_type is not null", 5
+    )
+    wanted = sorted(listed | before | undated)
+    records = await FederalRegister(portal, clock=lambda: NOW).fetch(wanted)
+    assert sorted(records) == wanted
+    for number in listed:
+        kinds = {item.kind for item in records[number].authorities if item.is_active}
+        assert AuthorityKind.PROPERTY in kinds
+    assert any(records[number].filings for number in listed)
+    assert {records[number].previous_status for number in before} == {PreviousStatus.AUTHORIZED}
