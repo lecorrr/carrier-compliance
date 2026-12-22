@@ -1,0 +1,8 @@
+{
+  "name": "carrier-compliance",
+  "private": true,
+  "license": "MIT",
+  "devDependencies": {
+    "aws-cdk": "2.1150.0"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "app": "env -u PYTHONPATH uv run --locked python -m infra.app",
+  "context": {
+    "@aws-cdk/aws-iam:minimizePolicies": true,
+    "@aws-cdk/aws-lambda:recognizeLayerVersion": true,
+    "@aws-cdk/aws-lambda:recognizeVersionProps": true,
+    "@aws-cdk/core:checkSecretUsage": true,
+    "@aws-cdk/customresources:installLatestAwsSdkDefault": false,
+    "@aws-cdk/core:defaultCrossStackReferences": "strong",
+    "cli-telemetry": false
+  }
+}
