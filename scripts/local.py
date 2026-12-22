@@ -36,6 +36,8 @@ EMULATOR_PORT = 4566
 FEDERAL_PORT = 8099
 DATABASE = "carrier_compliance"
 OWNER_ROLE = "carrier_compliance_owner"
+# By name, with a part of the command line that tells them from other programs.
+PROCESSES = {"emulator": "ministack", "federal-stub": "federal_stub"}
 
 
 def main() -> None:
@@ -81,8 +83,9 @@ def start_emulator() -> None:
     )
 
 
-def up() -> None:
-    start_emulator()
+def start_federal_stub() -> None:
+    # It is code of this repository, and one that still runs may be of an earlier version.
+    stop("federal-stub")
     start(
         "federal-stub",
         [
@@ -91,6 +94,11 @@ def up() -> None:
         ],
         ready=lambda: _answers(f"http://127.0.0.1:{FEDERAL_PORT}/_requests"),
     )
+
+
+def up() -> None:
+    start_emulator()
+    start_federal_stub()
     store_secrets()
     run(sys.executable, "-m", "scripts.build_lambda", "--arch", "x86_64", label="bundle")
     context = {"federal_base_url": f"http://127.0.0.1:{FEDERAL_PORT}"}
@@ -196,7 +204,7 @@ def start(
     (STATE / f"{name}.pid").write_text(str(process.pid))
     for _ in range(360):  # the first start downloads the emulator
         if ready():
-            print(f"{name}: started, log in {log.relative_to(ROOT)}")
+            print(f"{name}: started, log in {log.relative_to(ROOT, walk_up=True)}")
             return
         if process.poll() is not None:
             raise SystemExit(f"{name} stopped at once; see {log.relative_to(ROOT)}")
@@ -206,18 +214,28 @@ def start(
 
 def down() -> None:
     """The emulator keeps nothing, so the next start deploys again. The database stays."""
-    for name, part_of_command in (("emulator", "ministack"), ("federal-stub", "federal_stub")):
-        pid_file = STATE / f"{name}.pid"
-        if not pid_file.exists():
-            continue
-        # After a power cut the number may belong to somebody else's program, or be missing.
-        number = pid_file.read_text().strip()
-        if number and part_of_command in _command_line(number):
-            os.killpg(int(number), signal.SIGTERM)
-            print(f"{name}: stopped")
+    for name in PROCESSES:
+        stop(name)
+
+
+def stop(name: str) -> None:
+    pid_file = STATE / f"{name}.pid"
+    if not pid_file.exists():
+        return
+    # After a power cut the number may belong to somebody else's program, or be missing.
+    number = pid_file.read_text().strip()
+    if number and PROCESSES[name] in _command_line(number):
+        os.killpg(int(number), signal.SIGTERM)
+        for _ in range(100):
+            if PROCESSES[name] not in _command_line(number):
+                break
+            time.sleep(0.1)
         else:
-            print(f"{name}: was not running")
-        pid_file.unlink()
+            raise SystemExit(f"{name}, process {number}, does not stop")
+        print(f"{name}: stopped")
+    else:
+        print(f"{name}: was not running")
+    pid_file.unlink()
 
 
 def _command_line(process: str) -> str:

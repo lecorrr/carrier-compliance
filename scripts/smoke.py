@@ -144,7 +144,8 @@ def check_product(stack: Stack, session: Session) -> None:
             add(session, HARBOR_POINT, "blocked")
         with step("a carrier that only the closed register lists waits for a person"):
             findings = add(session, STONE_BRIDGE, "review")["findings"]
-            expect("register_entry_missing" in {item["code"] for item in findings}, findings)
+            messages = " ".join(item["message"] for item in findings)
+            expect("closed in May 2026, showed an active authority" in messages, findings)
         with step("a number nobody has is blocked"):
             findings = add(session, UNKNOWN, "blocked")["findings"]
             expect("not_registered" in {item["code"] for item in findings}, findings)
