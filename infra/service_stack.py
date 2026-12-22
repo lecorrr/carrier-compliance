@@ -2,7 +2,15 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-from aws_cdk import CfnOutput, CfnResource, CustomResource, Duration, Stack, TimeZone
+from aws_cdk import (
+    CfnOutput,
+    CfnResource,
+    CustomResource,
+    Duration,
+    RemovalPolicy,
+    Stack,
+    TimeZone,
+)
 from aws_cdk import aws_apigatewayv2 as apigateway
 from aws_cdk import aws_apigatewayv2_integrations as integrations
 from aws_cdk import aws_dynamodb as dynamodb
@@ -271,6 +279,7 @@ class ServiceStack(Stack):
             "AccessLogs",
             log_group_name=f"/aws/apigateway/{self._stage.resource_name('api')}",
             retention=logs.RetentionDays.ONE_MONTH,
+            removal_policy=RemovalPolicy.DESTROY,
         )
         http_stage = http_api.add_stage(
             "Stage",

@@ -204,8 +204,19 @@ def test_the_answer_comes_before_cloudformation_stops_waiting(
 def test_data_survives_its_stack(templates: dict[str, Template]) -> None:
     for kind in ("AWS::DynamoDB::GlobalTable", "AWS::S3::Bucket"):
         (resource,) = resources(templates["data"], kind).values()
-        assert resource["DeletionPolicy"] == "Retain", kind
+        assert resource["DeletionPolicy"] == "RetainExceptOnCreate", kind
         assert resource["UpdateReplacePolicy"] == "Retain", kind
+
+
+def test_a_first_release_that_fails_leaves_nothing_behind(templates: dict[str, Template]) -> None:
+    """What stays keeps its name, and the next attempt would stop at 'already exists'."""
+    left_behind = [
+        name
+        for template in templates.values()
+        for name, resource in template.to_json()["Resources"].items()
+        if resource.get("DeletionPolicy") == "Retain"
+    ]
+    assert left_behind == []
 
 
 def test_only_the_deploy_job_of_this_repository_is_trusted(

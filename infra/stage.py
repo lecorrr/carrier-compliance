@@ -38,7 +38,9 @@ def production(account: str, region: str, *, alarm_email: str | None, code_path:
         name="prod",
         environment=Environment(account=account, region=region),
         architecture=lambda_.Architecture.ARM_64,
-        removal_policy=RemovalPolicy.RETAIN,
+        # Kept when its stack goes, but not when the very first deployment fails: what is left
+        # over would be in the way of the next one.
+        removal_policy=RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
         code_path=code_path,
         alarm_email=alarm_email,
     )
