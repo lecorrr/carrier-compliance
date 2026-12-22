@@ -92,6 +92,9 @@ class Filing:
     limit_usd: int
     effective_on: date
     filed_on: date
+    # 0 for a policy that pays from the first dollar, more for one on top of another.
+    # A default, because records cached by version 0.1.0 do not have it.
+    underlying_usd: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,7 +117,7 @@ class FederalRecord:
     filings: tuple[Filing, ...]
     notices: tuple[SuspensionNotice, ...]
     fetched_at: datetime
-    # A default, because records cached by version 0.1.0 do not have it.
+    # A default for the same reason.
     previous_status: PreviousStatus = PreviousStatus.UNKNOWN
 
 

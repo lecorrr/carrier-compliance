@@ -144,6 +144,15 @@ def test_cancellation_notices_and_voluntary_suspensions_are_left_out() -> None:
     assert parse_notice(voluntary) is None
 
 
+def test_a_notice_without_a_date_takes_effect_after_the_usual_thirty_days() -> None:
+    """295 of 61,313 notices had none in December 2026. Of the others, 99.7% took effect 30 days
+    after they were served."""
+    undated = {name: NOTICE_ROW[name] for name in NOTICE_ROW if name != "order1_effective_date"}
+    notice = parse_notice(undated)
+    assert notice is not None
+    assert notice.effective_on == date(2026, 12, 25)
+
+
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [
@@ -211,6 +220,12 @@ def test_the_current_register_names_the_carrier_when_both_do() -> None:
 def test_a_status_the_previous_register_never_used_is_not_read_as_a_no() -> None:
     with pytest.raises(FederalFormatError, match="an authority is"):
         build([PRAIRIE_WIND], previous=[{**PREVIOUS_ROW, "common_stat": "Active"}])
+
+
+def test_a_policy_on_top_of_another_keeps_its_layer() -> None:
+    filing = parse_filing({**FILING_ROW, "underl_lim_amount": "750000.00"})
+    assert filing is not None
+    assert filing.underlying_usd == 750_000
 
 
 @pytest.fixture

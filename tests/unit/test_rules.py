@@ -322,6 +322,28 @@ def test_what_starts_today_counts_today() -> None:
     assert codes(replace(RECORD, filings=(replace(FILING, effective_on=TODAY),))) == []
 
 
+NEXT_POLICY = replace(FILING, policy_number="PSA-002", effective_on=TODAY)
+
+
+def test_a_replaced_policy_no_longer_confirms_a_certificate() -> None:
+    """The register went on listing the old policy of about 950 carriers in December 2026. An
+    old certificate with new dates on it would show that number."""
+    record = replace(RECORD, filings=(NEXT_POLICY, FILING))
+    assert codes(record) == ["policy_not_on_federal_file"]
+    renewed = replace(AUTO, policy_number="PSA-002", effective_on=TODAY)
+    assert codes(record, with_coverages(renewed, CARGO)) == []
+
+
+def test_a_policy_counts_until_the_day_the_next_one_starts() -> None:
+    tomorrow = replace(NEXT_POLICY, effective_on=TODAY + timedelta(days=1))
+    assert codes(replace(RECORD, filings=(FILING, tomorrow))) == []
+
+
+def test_a_policy_on_top_of_another_does_not_replace_it() -> None:
+    excess = replace(NEXT_POLICY, underlying_usd=1_000_000)
+    assert codes(replace(RECORD, filings=(FILING, excess))) == []
+
+
 def test_a_filing_that_starts_on_the_day_of_the_suspension_answers_it() -> None:
     in_time = replace(FILING, filed_on=NOTICE.served_on, effective_on=NOTICE.effective_on)
     record = replace(RECORD, notices=(NOTICE,), filings=(FILING, in_time))
@@ -334,6 +356,18 @@ def test_a_filing_that_starts_on_the_day_of_the_suspension_answers_it() -> None:
 def test_exactly_the_federal_minimum_is_enough() -> None:
     least = replace(HAULING, liability_on_file_usd=HAULING.required_liability_usd)
     assert codes(with_authorities(least)) == []
+
+
+@pytest.mark.parametrize(
+    ("on_file_usd", "expected"),
+    [(0, ["federal_liability_short"]), (299_999, ["federal_liability_short"]), (300_000, [])],
+)
+def test_a_register_that_asks_for_nothing_does_not_lower_the_federal_minimum(
+    on_file_usd: int, expected: list[str]
+) -> None:
+    """In December 2026 it stated $0 for 5,009 active carriers, 441 of them with $0 on file."""
+    silent = replace(HAULING, required_liability_usd=0, liability_on_file_usd=on_file_usd)
+    assert codes(with_authorities(silent)) == expected
 
 
 def test_of_several_authorities_the_best_insured_one_counts() -> None:
@@ -351,7 +385,7 @@ ALL_FINDINGS = [
     (
         with_authorities(replace(HAULING, liability_on_file_usd=500_000)),
         CERTIFICATE,
-        "$500,000 of liability insurance; its authority requires $750,000",
+        "$500,000 of liability insurance; at least $750,000 is required",
     ),
     (with_authorities(replace(HAULING, cargo_filing_required=True)), CERTIFICATE, "cargo"),
     (replace(RECORD, notices=(NOTICE,)), CERTIFICATE, f"suspended on {NOTICE.effective_on}"),

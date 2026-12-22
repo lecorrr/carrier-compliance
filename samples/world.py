@@ -124,6 +124,7 @@ def _filing(
             "policy_no": policy_number(usdot_number),
             "insurance_company_name": INSURER,
             "max_cov_amount": f"{limit}.00",
+            "underl_lim_amount": "0.00",
             "effective_date": _day(started),
             "trans_date": _day(started),
         }

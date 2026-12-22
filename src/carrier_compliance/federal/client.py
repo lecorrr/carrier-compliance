@@ -49,7 +49,7 @@ FILINGS = Dataset(
     "c5y8-a4uz",
     (
         "usdot_number", "ins_form_code", "policy_no", "insurance_company_name",
-        "max_cov_amount", "effective_date", "trans_date",
+        "max_cov_amount", "underl_lim_amount", "effective_date", "trans_date",
     ),
 )  # fmt: skip
 NOTICES = Dataset(

@@ -13,6 +13,7 @@ from carrier_compliance.core.model import (
     Coverage,
     CoverageKind,
     FederalRecord,
+    Filing,
     FilingKind,
     Finding,
     PreviousStatus,
@@ -24,6 +25,10 @@ from carrier_compliance.core.names import normalise_policy_number, same_company
 
 _ORDER = {Severity.BLOCKING: 0, Severity.REVIEW: 1, Severity.INFO: 2}
 _LABELS = {CoverageKind.AUTO_LIABILITY: "auto liability", CoverageKind.CARGO: "cargo"}
+# The least that federal law asks of anyone who hauls freight for others: the limit for those
+# with nothing heavier than a van (49 CFR 387.303). For some active carriers the register states
+# no requirement at all.
+_LOWEST_LIABILITY_USD = 300_000
 
 
 def assess(
@@ -154,13 +159,13 @@ def _federal_insurance_findings(record: FederalRecord) -> Iterator[Finding]:
     active = [item for item in _property_authorities(record) if item.is_active]
     if not active:
         return
-    best = max(active, key=lambda item: item.liability_on_file_usd - item.required_liability_usd)
-    if best.liability_on_file_usd < best.required_liability_usd:
+    best = max(active, key=lambda item: item.liability_on_file_usd - _required_liability(item))
+    if best.liability_on_file_usd < _required_liability(best):
         yield Finding(
             "federal_liability_short",
             Severity.BLOCKING,
             f"The federal register shows ${best.liability_on_file_usd:,} of liability insurance; "
-            f"its authority requires ${best.required_liability_usd:,}.",
+            f"at least ${_required_liability(best):,} is required.",
         )
     if all(item.cargo_filing_required and not item.cargo_filing_on_file for item in active):
         yield Finding(
@@ -168,6 +173,10 @@ def _federal_insurance_findings(record: FederalRecord) -> Iterator[Finding]:
             Severity.BLOCKING,
             "Its authority requires a cargo insurance filing and none is on file.",
         )
+
+
+def _required_liability(authority: Authority) -> int:
+    return max(authority.required_liability_usd, _LOWEST_LIABILITY_USD)
 
 
 def _certificate_findings(
@@ -283,8 +292,7 @@ def matches_federal_filing(record: FederalRecord, certificate: Certificate, toda
     the insurer, not from the carrier."""
     filed = {
         normalise_policy_number(filing.policy_number): filing.insurer
-        for filing in record.filings
-        if filing.kind is FilingKind.LIABILITY and filing.effective_on <= today
+        for filing in _liability_in_force(record, today)
     }
     return any(
         (insurer := filed.get(normalise_policy_number(policy.policy_number))) is not None
@@ -292,3 +300,18 @@ def matches_federal_filing(record: FederalRecord, certificate: Certificate, toda
         for policy in certificate.coverages
         if policy.kind is CoverageKind.AUTO_LIABILITY
     )
+
+
+def _liability_in_force(record: FederalRecord, today: date) -> list[Filing]:
+    """The newest policy of each layer. The register goes on listing some policies that another
+    one has replaced, and leaves them out of its own total too."""
+    started = [
+        filing
+        for filing in record.filings
+        if filing.kind is FilingKind.LIABILITY and filing.effective_on <= today
+    ]
+    newest = {
+        filing.underlying_usd: filing.effective_on
+        for filing in sorted(started, key=lambda item: item.effective_on)
+    }
+    return [filing for filing in started if filing.effective_on == newest[filing.underlying_usd]]

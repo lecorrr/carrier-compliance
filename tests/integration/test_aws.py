@@ -46,7 +46,7 @@ async def test_the_newest_federal_record_wins(container: Container, clock: Clock
 async def test_a_record_cached_by_version_0_1_0_can_still_be_read(
     container: Container, table_name: str
 ) -> None:
-    """It may be seven days old when the next version starts, and lacks a newer field."""
+    """It may be seven days old when the next version starts, and lacks two newer fields."""
     record = (await container.register.fetch([PRAIRIE_WIND]))[PRAIRIE_WIND]
     await container.records.put(record)
     table = boto3.client("dynamodb")
@@ -54,6 +54,8 @@ async def test_a_record_cached_by_version_0_1_0_can_still_be_read(
     item = table.get_item(TableName=table_name, Key=key)["Item"]
     body = json.loads(item["body"]["S"])
     del body["previous_status"]
+    for filing in body["filings"]:
+        del filing["underlying_usd"]
     table.put_item(TableName=table_name, Item={**item, "body": {"S": json.dumps(body)}})
     read = await container.records.get(PRAIRIE_WIND)
     assert read == replace(record, previous_status=PreviousStatus.UNKNOWN)

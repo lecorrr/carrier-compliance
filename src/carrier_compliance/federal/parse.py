@@ -6,7 +6,7 @@ The datasets are written by different systems: one says "MC99000001" where anoth
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 from carrier_compliance.core.errors import FederalFormatError
@@ -22,8 +22,9 @@ from carrier_compliance.core.model import (
 
 type Row = Mapping[str, object]
 
-# BMC-35 rows are cancellation notices, not policies, and have not been updated since the
-# register moved to its new system in May 2026, so they are left out.
+# BMC-35 rows are cancellation notices, not policies. There are no new ones since the register
+# moved to another system in May 2026, and where an old one took effect the carrier's status and
+# its insurance on file already show it, so they are left out.
 _FILING_KINDS = {
     "BMC-91": FilingKind.LIABILITY,
     "BMC-91X": FilingKind.LIABILITY,
@@ -34,6 +35,9 @@ _FILING_KINDS = {
     "BMC-85": FilingKind.BOND,
 }
 _INVOLUNTARY = "Operating Authority Involuntary Suspension Notice"
+# From serving a notice to the suspension. In December 2026 that held for 60,864 of the 61,018
+# notices with both days; another 295 did not say when they take effect.
+_USUAL_NOTICE = timedelta(days=30)
 # The only authority to haul general freight for others inside the United States. Enterprise and
 # Mexico-domiciled carriers may move international cargo only, private ones only their own.
 _PROPERTY = "motor carrier of property (except household goods)"
@@ -139,20 +143,23 @@ def parse_filing(row: Row) -> Filing | None:
         limit_usd=_amount(row, "max_cov_amount"),
         effective_on=_day(row, "effective_date"),
         filed_on=_day(row, "trans_date"),
+        underlying_usd=_amount(row, "underl_lim_amount"),
     )
 
 
 def parse_notice(row: Row) -> SuspensionNotice | None:
     """None for a voluntary suspension: the carrier asked for it, and the authority's own
-    status shows it. Those rows carry no effective date."""
+    status shows it."""
     if _required(row, "order1_type_desc") != _INVOLUNTARY:
         return None
     authority = _optional(row, "op_auth_type")
+    served_on = _day(row, "order1_serve_date")
+    dated = _optional(row, "order1_effective_date") is not None
     return SuspensionNotice(
         docket=_docket(row),
         kind=_authority_kind(authority) if authority else None,
-        served_on=_day(row, "order1_serve_date"),
-        effective_on=_day(row, "order1_effective_date"),
+        served_on=served_on,
+        effective_on=_day(row, "order1_effective_date") if dated else served_on + _USUAL_NOTICE,
     )
 
 
