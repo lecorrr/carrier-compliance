@@ -5,7 +5,7 @@ import hashlib
 import hmac
 import json
 from collections.abc import AsyncIterator, Sequence
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import httpx
@@ -18,6 +18,7 @@ from carrier_compliance.outbound.sender import WebhookSender
 from carrier_compliance.reader.template_reader import TemplateReader
 from carrier_compliance.services.checks import US_EASTERN
 from carrier_compliance.services.webhooks import DeliveryOrder
+from samples import federal_stub
 from samples.certificates import Sheet, auto_liability, cargo, draw, draw_scan, good_sheet
 from samples.world import (
     BLUE_MESA,
@@ -27,6 +28,8 @@ from samples.world import (
     SILVER_CREEK,
     STONE_BRIDGE,
     UNKNOWN,
+    FederalData,
+    build_world,
 )
 from tests.support.api import Client, upload
 from tests.support.clock import Clock
@@ -121,6 +124,31 @@ async def test_a_check_repeated_changes_nothing_and_announces_nothing(
     assert after["revision"] == before["revision"] == 1
     assert after["checked_at"] > before["checked_at"]
     assert len(await admin.get(f"/v1/carriers/{carrier['id']}/checks")) == 2
+
+
+async def test_a_carrier_with_odd_federal_rows_fails_alone(
+    admin: Client, worker: Worker, container: Container, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The daily run puts up to fifty carriers into one message."""
+
+    def with_an_odd_row(today: date) -> FederalData:
+        world = build_world(today)
+        world.notices[0]["order1_serve_date"] = "soon"
+        assert world.notices[0]["usdot_number"] == str(BLUE_MESA)
+        return world
+
+    monkeypatch.setattr(federal_stub, "build_world", with_an_odd_row)
+    carriers = {number: await admin.add_carrier(number) for number in (PRAIRIE_WIND, BLUE_MESA)}
+    await worker.checks()
+    await container.routine.queue_daily_checks()
+    failed = await worker.checks()
+    assert {body for body in failed if len(json.loads(body)["usdot_numbers"]) > 1} == set()
+    assert json.loads(failed[0]) == {"usdot_numbers": [BLUE_MESA]}
+    status = {
+        number: (await admin.get(f"/v1/carriers/{carrier['id']}"))["status"]
+        for number, carrier in carriers.items()
+    }
+    assert status == {PRAIRIE_WIND: "review", BLUE_MESA: "unchecked"}
 
 
 async def test_an_older_federal_record_does_not_replace_a_newer_one(

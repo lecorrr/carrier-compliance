@@ -87,6 +87,7 @@ class FederalRegister:
         self._attempt_delays_s = attempt_delays_s
 
     async def fetch(self, usdot_numbers: Sequence[int]) -> dict[int, FederalRecord]:
+        """Leaves out a carrier whose rows make no sense, unless that is every one of them."""
         if not 0 < len(usdot_numbers) <= MAX_NUMBERS_PER_FETCH:
             raise ValueError(f"fetch takes 1 to {MAX_NUMBERS_PER_FETCH} numbers")
         fetched_at = self._clock()

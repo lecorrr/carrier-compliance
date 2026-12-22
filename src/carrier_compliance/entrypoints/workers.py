@@ -10,6 +10,7 @@ from carrier_compliance.aws.telemetry import correlated
 from carrier_compliance.entrypoints.batch import Handle, Message, process
 from carrier_compliance.entrypoints.runtime import container, on_lambda, run
 from carrier_compliance.federal.client import MAX_NUMBERS_PER_FETCH
+from carrier_compliance.services.carriers import check_requests
 from carrier_compliance.services.webhooks import Announcement, DeliveryOrder
 
 
@@ -39,7 +40,10 @@ class ScheduledJob(BaseModel):
 
 async def _check(message: Message) -> None:
     request = CheckRequest.model_validate_json(message.body)
-    await container().checks.check(request.usdot_numbers)
+    unchecked = await container().checks.check(request.usdot_numbers)
+    if unchecked:
+        # In a message of their own they fail alone and end up among the dead letters.
+        await container().checks_queue.send(check_requests(unchecked), message.correlation_id)
 
 
 async def _read_certificates(message: Message) -> None:

@@ -191,7 +191,7 @@ class ServiceStack(Stack):
                 "dynamodb:DeleteItem",
                 "dynamodb:Query",
             )
-        for function in (self.api, self.routine):
+        for function in (self.api, self.routine, self.checks.function):
             self.checks.queue.grant_send_messages(function)
         self.orders.queue.grant_send_messages(self.announcements.function)
         for function in (

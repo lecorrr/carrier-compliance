@@ -218,7 +218,7 @@ def test_the_current_register_names_the_carrier_when_both_do() -> None:
 
 
 def test_a_status_the_previous_register_never_used_is_not_read_as_a_no() -> None:
-    with pytest.raises(FederalFormatError, match="an authority is"):
+    with pytest.raises(FederalFormatError, match="USDOT 99000001: an authority is"):
         build([PRAIRIE_WIND], previous=[{**PREVIOUS_ROW, "common_stat": "Active"}])
 
 
@@ -226,6 +226,14 @@ def test_a_policy_on_top_of_another_keeps_its_layer() -> None:
     filing = parse_filing({**FILING_ROW, "underl_lim_amount": "750000.00"})
     assert filing is not None
     assert filing.underlying_usd == 750_000
+
+
+def test_one_carrier_with_odd_rows_does_not_hold_up_the_others() -> None:
+    odd = {**NOTICE_ROW, "usdot_number": str(BLUE_MESA), "order1_serve_date": "soon"}
+    records = build([PRAIRIE_WIND, BLUE_MESA], authorities=[AUTHORITY_ROW], notices=[odd])
+    assert set(records) == {PRAIRIE_WIND}
+    with pytest.raises(FederalFormatError, match="USDOT 99000002: order1_serve_date is 'soon'"):
+        build([BLUE_MESA], notices=[odd])
 
 
 @pytest.fixture

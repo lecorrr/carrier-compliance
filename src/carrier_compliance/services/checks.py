@@ -52,15 +52,17 @@ class CheckService:
         self._outbox = outbox
         self._clock = clock
 
-    async def check(self, usdot_numbers: Sequence[int]) -> None:
+    async def check(self, usdot_numbers: Sequence[int]) -> list[int]:
         """Fetches the federal record once and applies it for every broker that watches the
-        carrier. Safe to repeat: the same facts lead to the same state and no second event."""
+        carrier. Safe to repeat: the same facts lead to the same state and no second event.
+        Returns the carriers it could not check, because their federal rows make no sense."""
         records = await self._fetch(usdot_numbers)
         async with self._database.across_brokers() as session:
-            broker_ids = await carrier_queries.brokers_watching(session, usdot_numbers)
+            broker_ids = await carrier_queries.brokers_watching(session, list(records))
         for broker_id in broker_ids:
             await self._apply(broker_id, records)
         await self._outbox.publish_soon()
+        return [number for number in usdot_numbers if number not in records]
 
     async def reassess(self, broker_id: UUID, usdot_number: int) -> None:
         """After a change on the broker's side, such as an accepted certificate."""

@@ -112,6 +112,25 @@ def test_a_function_reads_its_own_secrets_and_no_others(
         assert {secret for secret in told.split(",") if secret} == SECRETS[name]
 
 
+def test_every_function_that_requests_a_check_may_do_so(templates: dict[str, Template]) -> None:
+    """The emulator checks no permissions, so a missing one would only show on AWS."""
+    template = templates["service"]
+    allowed = {
+        role["Ref"]
+        for policy in resources(template, "AWS::IAM::Policy").values()
+        for statement in policy["Properties"]["PolicyDocument"]["Statement"]
+        if "sqs:SendMessage" in statement["Action"] and "ChecksQueue" in json.dumps(statement)
+        for role in policy["Properties"]["Roles"]
+    }
+    functions = {
+        item["Properties"]["FunctionName"]
+        for item in resources(template, "AWS::Lambda::Function").values()
+        if item["Properties"]["Role"]["Fn::GetAtt"][0] in allowed
+    }
+    prefix = "carrier-compliance-prod"
+    assert functions == {f"{prefix}-api", f"{prefix}-routine", f"{prefix}-check"}
+
+
 def test_a_message_that_cannot_be_handled_is_kept(templates: dict[str, Template]) -> None:
     queues = resources(templates["service"], "AWS::SQS::Queue")
     working = {

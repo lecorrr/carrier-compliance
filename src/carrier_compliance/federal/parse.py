@@ -4,6 +4,7 @@ The datasets are written by different systems: one says "MC99000001" where anoth
 "MC-99000001", days are "20261225", and amounts are "750000.000000000000000000".
 """
 
+import logging
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta
@@ -42,6 +43,8 @@ _USUAL_NOTICE = timedelta(days=30)
 # Mexico-domiciled carriers may move international cargo only, private ones only their own.
 _PROPERTY = "motor carrier of property (except household goods)"
 
+logger = logging.getLogger(__name__)
+
 
 def build_records(
     usdot_numbers: Sequence[int],
@@ -53,22 +56,32 @@ def build_records(
     fetched_at: datetime,
 ) -> dict[int, FederalRecord]:
     """One record per number asked for, an empty one for a number that no register knows.
-    `previous` holds the rows of the closed register, or None if it could not be read."""
+    `previous` holds the rows of the closed register, or None if it could not be read.
+
+    A carrier whose rows make no sense is left out, so that it does not hold up the others. If
+    that leaves nobody, the format has changed, and that is an error."""
     authorities_of = _by_number(authorities)
     filings_of = _by_number(filings)
     notices_of = _by_number(notices)
     previous_of = None if previous is None else _by_number(previous, "dot_number")
-    return {
-        number: _build_record(
-            number,
-            authorities_of[number],
-            filings_of[number],
-            notices_of[number],
-            None if previous_of is None else previous_of[number],
-            fetched_at,
-        )
-        for number in usdot_numbers
-    }
+    records: dict[int, FederalRecord] = {}
+    problem: FederalFormatError | None = None
+    for number in usdot_numbers:
+        try:
+            records[number] = _build_record(
+                number,
+                authorities_of[number],
+                filings_of[number],
+                notices_of[number],
+                None if previous_of is None else previous_of[number],
+                fetched_at,
+            )
+        except FederalFormatError as error:
+            problem = FederalFormatError(f"USDOT {number}: {error}")
+            logger.warning("federal rows make no sense: %s", problem)
+    if problem is not None and not records:
+        raise problem
+    return records
 
 
 def _by_number(rows: Iterable[Row], column: str = "usdot_number") -> defaultdict[int, list[Row]]:
