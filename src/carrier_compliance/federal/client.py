@@ -1,7 +1,5 @@
-"""The US Department of Transportation's open data portal (Socrata, SoQL queries).
-
-The datasets are public and need no key. An app token raises the rate limit.
-"""
+"""The US Department of Transportation's open data portal (Socrata, SoQL queries). The
+datasets are public and need no key."""
 
 import asyncio
 import logging
@@ -28,11 +26,14 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True, slots=True)
 class Dataset:
     """The columns are the only ones requested. Addresses and phone numbers are left out:
-    many carriers are one person working from home."""
+    many carriers are one person working from home. The key is the column with the USDOT number,
+    padded with zeros to so many digits."""
 
     name: str
     id: str
     columns: tuple[str, ...]
+    key: str = "usdot_number"
+    key_digits: int = 1
 
 
 AUTHORITIES = Dataset(
@@ -59,6 +60,16 @@ NOTICES = Dataset(
         "order1_serve_date", "order1_effective_date",
     ),
 )  # fmt: skip
+# The register before the current one, closed on 14 May 2026. It is asked because the current one
+# does not list everybody: in December 2026 it had 145,737 of the 379,061 companies that this one
+# showed as authorized to haul for others.
+PREVIOUS = Dataset(
+    "Carrier - All With History",
+    "6eyk-hxee",
+    ("dot_number", "legal_name", "dba_name", "common_stat", "contract_stat", "property_chk"),
+    key="dot_number",
+    key_digits=8,
+)
 
 
 class FederalRegister:
@@ -85,6 +96,7 @@ class FederalRegister:
                 authorities = group.create_task(self._rows(AUTHORITIES, usdot_numbers))
                 filings = group.create_task(self._rows(FILINGS, usdot_numbers))
                 notices = group.create_task(self._rows(NOTICES, usdot_numbers))
+                previous = group.create_task(self._previous_rows(usdot_numbers))
         except* (FederalUnavailableError, FederalFormatError) as failures:
             # One dataset failing cancels the others; the caller needs only the reason.
             failure = failures.exceptions[0]
@@ -95,17 +107,27 @@ class FederalRegister:
             authorities=authorities.result(),
             filings=filings.result(),
             notices=notices.result(),
+            previous=previous.result(),
             fetched_at=fetched_at,
         )
 
+    async def _previous_rows(self, usdot_numbers: Sequence[int]) -> list[Row] | None:
+        """None once the portal no longer has it. Nobody maintains that dataset any more, and
+        losing it must not stop the checks."""
+        try:
+            return await self._rows(PREVIOUS, usdot_numbers)
+        except FederalFormatError as error:
+            logger.warning("the previous register is gone", extra={"reason": str(error)})
+            return None
+
     async def _rows(self, dataset: Dataset, usdot_numbers: Sequence[int]) -> list[Row]:
         # The numbers are integers, so they cannot carry anything else into the query.
-        wanted = ",".join(f"'{int(number)}'" for number in usdot_numbers)
+        wanted = ",".join(f"'{int(number):0{dataset.key_digits}}'" for number in usdot_numbers)
         response = await self._get(
             dataset,
             {
                 "$select": ",".join(dataset.columns),
-                "$where": f"usdot_number in ({wanted})",
+                "$where": f"{dataset.key} in ({wanted})",
                 "$limit": str(_ROW_LIMIT),
             },
         )

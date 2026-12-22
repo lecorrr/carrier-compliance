@@ -9,10 +9,10 @@ from enum import StrEnum
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
-from carrier_compliance.federal.client import AUTHORITIES, FILINGS, NOTICES
+from carrier_compliance.federal.client import AUTHORITIES, FILINGS, NOTICES, PREVIOUS
 from samples.world import Row, build_world
 
-_NUMBERS = re.compile(r"^usdot_number in \(('\d+'(?:,'\d+')*)\)$")
+_NUMBERS = re.compile(r"^(usdot_number|dot_number) in \(('\d+'(?:,'\d+')*)\)$")
 
 
 class Fault(StrEnum):
@@ -63,14 +63,15 @@ def _answer(dataset: str, where: str, select: str) -> list[Row]:
         AUTHORITIES.id: data.authorities,
         FILINGS.id: data.filings,
         NOTICES.id: data.notices,
+        PREVIOUS.id: data.previous,
     }.get(dataset)
     match = _NUMBERS.match(where)
     if rows is None or match is None:
         raise HTTPException(400 if rows else 404)
-    wanted = set(match[1].replace("'", "").split(","))
+    key, wanted = match[1], set(match[2].replace("'", "").split(","))
+    if any(key not in row for row in rows):
+        raise HTTPException(400)
     columns = select.split(",")
     return [
-        {name: row[name] for name in columns if name in row}
-        for row in rows
-        if row["usdot_number"] in wanted
+        {name: row[name] for name in columns if name in row} for row in rows if row[key] in wanted
     ]

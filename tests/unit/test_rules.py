@@ -15,6 +15,7 @@ from carrier_compliance.core.model import (
     FederalRecord,
     Filing,
     FilingKind,
+    PreviousStatus,
     Requirements,
     SuspensionNotice,
 )
@@ -99,7 +100,6 @@ def test_a_carrier_that_meets_everything_is_clear() -> None:
 @pytest.mark.parametrize(
     ("record", "code"),
     [
-        (with_authorities(), "not_registered"),
         (with_authorities(replace(HAULING, status="Inactive")), "authority_inactive"),
         (with_authorities(replace(HAULING, status="Withdrawn")), "authority_inactive"),
         (with_authorities(replace(HAULING, status="Pending")), "authority_pending"),
@@ -119,6 +119,57 @@ def test_what_the_register_says_can_block(record: FederalRecord, code: str) -> N
     result = assess(record, CERTIFICATE, STANDARD, TODAY)
     assert result.status is ComplianceStatus.BLOCKED
     assert [item.code for item in result.findings] == [code]
+
+
+def unlisted(previous_status: PreviousStatus) -> FederalRecord:
+    """The register that replaced another one in May 2026 left most of its carriers out."""
+    return replace(RECORD, authorities=(), filings=(), previous_status=previous_status)
+
+
+@pytest.mark.parametrize(
+    ("previous_status", "status", "code", "text"),
+    [
+        (
+            PreviousStatus.AUTHORIZED,
+            ComplianceStatus.REVIEW,
+            "register_entry_missing",
+            "showed an active authority",
+        ),
+        (
+            PreviousStatus.UNKNOWN,
+            ComplianceStatus.REVIEW,
+            "register_entry_missing",
+            "could not be read",
+        ),
+        (
+            PreviousStatus.NOT_AUTHORIZED,
+            ComplianceStatus.BLOCKED,
+            "not_registered",
+            "USDOT 99000001",
+        ),
+    ],
+)
+def test_a_carrier_the_register_does_not_list(
+    previous_status: PreviousStatus, status: ComplianceStatus, code: str, text: str
+) -> None:
+    result = assess(unlisted(previous_status), CERTIFICATE, STANDARD, TODAY)
+    assert result.status is status
+    # Not a word about the policy: there is no filing to compare it with.
+    assert [item.code for item in result.findings] == [code]
+    assert text in result.findings[0].message
+
+
+@pytest.mark.parametrize("previous_status", [PreviousStatus.AUTHORIZED, PreviousStatus.UNKNOWN])
+def test_the_previous_register_never_clears_a_carrier(previous_status: PreviousStatus) -> None:
+    nothing_required = Requirements(0, 0, 0, certificate_required=False)
+    result = assess(unlisted(previous_status), None, nothing_required, TODAY)
+    assert result.status is ComplianceStatus.REVIEW
+
+
+def test_what_the_previous_register_said_does_not_matter_for_a_listed_carrier() -> None:
+    inactive = with_authorities(replace(HAULING, status="Inactive"))
+    before = replace(inactive, previous_status=PreviousStatus.AUTHORIZED)
+    assert codes(before) == ["authority_inactive"]
 
 
 def test_one_active_authority_is_enough_beside_an_old_one() -> None:
@@ -293,7 +344,6 @@ def test_of_several_authorities_the_best_insured_one_counts() -> None:
 
 
 ALL_FINDINGS = [
-    (with_authorities(), CERTIFICATE, "99000001"),
     (with_authorities(replace(HAULING, status="Inactive")), CERTIFICATE, "inactive"),
     (with_authorities(replace(HAULING, status="Pending")), CERTIFICATE, "not granted yet"),
     (with_authorities(replace(HAULING, kind=AuthorityKind.BROKER)), CERTIFICATE, "not haul"),

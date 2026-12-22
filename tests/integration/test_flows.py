@@ -19,7 +19,15 @@ from carrier_compliance.reader.template_reader import TemplateReader
 from carrier_compliance.services.checks import US_EASTERN
 from carrier_compliance.services.webhooks import DeliveryOrder
 from samples.certificates import Sheet, auto_liability, cargo, draw, draw_scan, good_sheet
-from samples.world import BLUE_MESA, HARBOR_POINT, NORTH_FORK, PRAIRIE_WIND, SILVER_CREEK, UNKNOWN
+from samples.world import (
+    BLUE_MESA,
+    HARBOR_POINT,
+    NORTH_FORK,
+    PRAIRIE_WIND,
+    SILVER_CREEK,
+    STONE_BRIDGE,
+    UNKNOWN,
+)
 from tests.support.api import Client, upload
 from tests.support.clock import Clock
 from tests.support.worker import Worker
@@ -77,6 +85,7 @@ async def test_from_a_number_to_a_clear_carrier(
         (BLUE_MESA, "review", "suspension_scheduled"),
         (NORTH_FORK, "review", "suspension_answered"),  # in review for its certificate only
         (HARBOR_POINT, "blocked", "broker_authority_only"),
+        (STONE_BRIDGE, "review", "register_entry_missing"),
         (UNKNOWN, "blocked", "not_registered"),
     ],
 )

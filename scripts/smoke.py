@@ -24,7 +24,7 @@ import httpx
 
 from carrier_compliance.services.checks import US_EASTERN
 from samples.certificates import draw, draw_scan, good_sheet
-from samples.world import BLUE_MESA, HARBOR_POINT, PRAIRIE_WIND, UNKNOWN
+from samples.world import BLUE_MESA, HARBOR_POINT, PRAIRIE_WIND, STONE_BRIDGE, UNKNOWN
 from scripts.local import use_emulator
 from scripts.receiver import Receiver
 from scripts.stack import Failed, Stack, expect
@@ -142,6 +142,9 @@ def check_product(stack: Stack, session: Session) -> None:
             expect(scan["status"] == "needs_review", scan)
         with step("a broker posing as a carrier is blocked"):
             add(session, HARBOR_POINT, "blocked")
+        with step("a carrier that only the closed register lists waits for a person"):
+            findings = add(session, STONE_BRIDGE, "review")["findings"]
+            expect("register_entry_missing" in {item["code"] for item in findings}, findings)
         with step("a number nobody has is blocked"):
             findings = add(session, UNKNOWN, "blocked")["findings"]
             expect("not_registered" in {item["code"] for item in findings}, findings)

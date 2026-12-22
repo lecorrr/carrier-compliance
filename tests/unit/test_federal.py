@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -9,29 +9,39 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from carrier_compliance.core.errors import FederalFormatError, FederalUnavailableError
-from carrier_compliance.core.model import AuthorityKind, FilingKind
+from carrier_compliance.core.model import (
+    AuthorityKind,
+    ComplianceStatus,
+    FederalRecord,
+    FilingKind,
+    PreviousStatus,
+    Requirements,
+)
+from carrier_compliance.core.rules import assess
 from carrier_compliance.federal.client import (
     AUTHORITIES,
     BASE_URL,
     FILINGS,
     NOTICES,
+    PREVIOUS,
     FederalRegister,
 )
 from carrier_compliance.federal.parse import (
+    Row,
     build_records,
     parse_authority,
     parse_filing,
     parse_notice,
 )
 from samples.federal_stub import create_app
-from samples.world import BLUE_MESA, OLD_MILL, PRAIRIE_WIND, UNKNOWN
+from samples.world import BLUE_MESA, OLD_MILL, PRAIRIE_WIND, STONE_BRIDGE, UNKNOWN
 
 NOW = datetime(2026, 12, 22, 12, tzinfo=UTC)
 
 # Field names, codes and formats as the portal returned them on 22 December 2026. The values
 # are invented.
 AUTHORITY_ROW = {
-    "docket_number": "MC1115046",
+    "docket_number": "MC99000001",
     "usdot_number": "99000001",
     "legal_name": "PRAIRIE WIND TRANSPORT LLC",
     "op_auth_type": "Motor Carrier of Property (Except Household Goods)",
@@ -44,7 +54,7 @@ AUTHORITY_ROW = {
 FILING_ROW = {
     "usdot_number": "99000001",
     "ins_form_code": "BMC-91X",
-    "policy_no": "6000-2014",
+    "policy_no": "PSA-001-4471",
     "insurance_company_name": "Prairie State Insurance Company",
     "max_cov_amount": "1000000.00",
     "effective_date": "20260429",
@@ -52,11 +62,20 @@ FILING_ROW = {
 }
 NOTICE_ROW = {
     "usdot_number": "99000001",
-    "docket_number": "MC-1115046",
+    "docket_number": "MC-99000001",
     "op_auth_type": "Motor Carrier of Property (Except Household Goods)",
     "order1_type_desc": "Operating Authority Involuntary Suspension Notice",
     "order1_serve_date": "20261125",
     "order1_effective_date": "20261225",
+}
+
+
+PREVIOUS_ROW = {
+    "dot_number": "99000001",
+    "legal_name": "PRAIRIE WIND TRANSPORT LLC",
+    "common_stat": "A",
+    "contract_stat": "N",
+    "property_chk": "Y",
 }
 
 
@@ -72,7 +91,7 @@ def test_an_authority_row() -> None:
 def test_the_two_spellings_of_a_docket_number_become_one() -> None:
     notice = parse_notice(NOTICE_ROW)
     assert notice is not None
-    assert notice.docket == parse_authority(AUTHORITY_ROW).docket == "MC1115046"
+    assert notice.docket == parse_authority(AUTHORITY_ROW).docket == "MC99000001"
     assert notice.effective_on == date(2026, 12, 25)
 
 
@@ -153,10 +172,45 @@ def test_amounts_keep_their_value(amount: int) -> None:
     assert parse_authority(row).liability_on_file_usd == amount
 
 
-def test_a_number_the_register_does_not_know_gets_an_empty_record() -> None:
-    records = build_records([UNKNOWN], authorities=[], filings=[], notices=[], fetched_at=NOW)
-    assert records[UNKNOWN].authorities == ()
-    assert records[UNKNOWN].legal_name is None
+def build(numbers: Sequence[int], **rows: Sequence[Row] | None) -> dict[int, FederalRecord]:
+    nothing: dict[str, Any] = {"authorities": [], "filings": [], "notices": [], "previous": []}
+    return build_records(numbers, **{**nothing, **rows}, fetched_at=NOW)
+
+
+def test_a_number_no_register_knows_gets_an_empty_record() -> None:
+    record = build([UNKNOWN])[UNKNOWN]
+    assert (record.legal_name, record.authorities) == (None, ())
+    assert record.previous_status is PreviousStatus.NOT_AUTHORIZED
+
+
+@pytest.mark.parametrize(
+    ("rows", "expected"),
+    [
+        ([{}], PreviousStatus.AUTHORIZED),
+        ([{"common_stat": "N", "contract_stat": "A"}], PreviousStatus.AUTHORIZED),
+        ([{"common_stat": "I"}, {}], PreviousStatus.AUTHORIZED),  # one row per docket number
+        ([{"common_stat": "I"}], PreviousStatus.NOT_AUTHORIZED),
+        ([{"common_stat": "N"}], PreviousStatus.NOT_AUTHORIZED),  # a broker
+        ([{"property_chk": "N"}], PreviousStatus.NOT_AUTHORIZED),  # passengers only
+    ],
+)
+def test_what_the_previous_register_said(
+    rows: list[dict[str, str]], expected: PreviousStatus
+) -> None:
+    record = build([PRAIRIE_WIND], previous=[{**PREVIOUS_ROW, **row} for row in rows])[PRAIRIE_WIND]
+    assert record.previous_status is expected
+    assert record.legal_name == "PRAIRIE WIND TRANSPORT LLC"
+
+
+def test_the_current_register_names_the_carrier_when_both_do() -> None:
+    renamed = {**PREVIOUS_ROW, "legal_name": "PRAIRIE BREEZE LLC", "dba_name": "BREEZE"}
+    record = build([PRAIRIE_WIND], authorities=[AUTHORITY_ROW], previous=[renamed])[PRAIRIE_WIND]
+    assert (record.legal_name, record.dba_name) == ("PRAIRIE WIND TRANSPORT LLC", None)
+
+
+def test_a_status_the_previous_register_never_used_is_not_read_as_a_no() -> None:
+    with pytest.raises(FederalFormatError, match="an authority is"):
+        build([PRAIRIE_WIND], previous=[{**PREVIOUS_ROW, "common_stat": "Active"}])
 
 
 @pytest.fixture
@@ -173,27 +227,76 @@ async def test_the_client_and_the_stub_agree_on_the_query() -> None:
     transport = httpx.ASGITransport(create_app())
     async with httpx.AsyncClient(transport=transport) as http:
         records = await register(http, base_url="http://stub").fetch(
-            [PRAIRIE_WIND, BLUE_MESA, OLD_MILL, UNKNOWN]
+            [PRAIRIE_WIND, BLUE_MESA, OLD_MILL, STONE_BRIDGE, UNKNOWN]
         )
     assert records[PRAIRIE_WIND].legal_name == "PRAIRIE WIND TRANSPORT LLC"
     assert len(records[BLUE_MESA].notices) == 1
     assert records[OLD_MILL].notices == ()
+    assert records[STONE_BRIDGE].legal_name == "STONE BRIDGE CARRIERS LLC"
+    assert records[STONE_BRIDGE].previous_status is PreviousStatus.AUTHORIZED
     assert records[UNKNOWN].authorities == ()
 
 
 @respx.mock
 async def test_one_query_per_dataset_and_no_private_columns(http: httpx.AsyncClient) -> None:
-    routes = [
-        respx.get(f"{BASE_URL}/{dataset.id}.json").respond(json=[])
-        for dataset in (AUTHORITIES, FILINGS, NOTICES)
-    ]
-    await register(http).fetch([1, 2])
-    for route in routes:
+    wanted = "usdot_number in ('1','2200001')"
+    # The previous register writes every number with eight digits.
+    padded = "dot_number in ('00000001','02200001')"
+    datasets = {AUTHORITIES: wanted, FILINGS: wanted, NOTICES: wanted, PREVIOUS: padded}
+    routes = {
+        dataset: respx.get(f"{BASE_URL}/{dataset.id}.json").respond(json=[]) for dataset in datasets
+    }
+    await register(http).fetch([1, 2_200_001])
+    for dataset, route in routes.items():
         request = route.calls.last.request
         assert route.call_count == 1
-        assert request.url.params["$where"] == "usdot_number in ('1','2')"
+        assert request.url.params["$where"] == datasets[dataset]
         columns = request.url.params["$select"]
         assert not any(word in columns for word in ("street", "tel", "zip", "*"))
+
+
+def only_the_previous_register(status: int, rows: list[dict[str, str]]) -> None:
+    """The current register lists nobody; the previous one answers as given."""
+    respx.get(f"{BASE_URL}/{PREVIOUS.id}.json").respond(status, json=rows)
+    respx.get(url__startswith=BASE_URL).respond(json=[])
+
+
+def authority_findings(record: FederalRecord) -> tuple[ComplianceStatus, list[str]]:
+    nothing_required = Requirements(0, 0, 0, certificate_required=False)
+    result = assess(record, None, nothing_required, NOW.date())
+    return result.status, [item.code for item in result.findings]
+
+
+@respx.mock
+async def test_a_carrier_the_current_register_misses_goes_to_a_person(
+    http: httpx.AsyncClient,
+) -> None:
+    """In December 2026 it listed 145,737 of the 379,061 carriers that were authorized in May.
+    Seven of ten looked up at the government's own site were absent and still authorized."""
+    only_the_previous_register(200, [PREVIOUS_ROW])
+    record = (await register(http).fetch([PRAIRIE_WIND]))[PRAIRIE_WIND]
+    assert record.legal_name == "PRAIRIE WIND TRANSPORT LLC"
+    assert authority_findings(record) == (ComplianceStatus.REVIEW, ["register_entry_missing"])
+
+
+@respx.mock
+@pytest.mark.parametrize("status", [400, 404])
+async def test_the_checks_go_on_when_the_previous_register_is_gone(
+    http: httpx.AsyncClient, status: int
+) -> None:
+    only_the_previous_register(status, [])
+    record = (await register(http).fetch([PRAIRIE_WIND]))[PRAIRIE_WIND]
+    assert authority_findings(record) == (ComplianceStatus.REVIEW, ["register_entry_missing"])
+
+
+@respx.mock
+async def test_an_outage_of_the_previous_register_changes_no_status(
+    http: httpx.AsyncClient,
+) -> None:
+    """A carrier blocked yesterday must not be up for review today because of it."""
+    only_the_previous_register(503, [])
+    with pytest.raises(FederalUnavailableError, match="Carrier - All With History: HTTP 503"):
+        await register(http).fetch([PRAIRIE_WIND])
 
 
 @respx.mock
@@ -203,7 +306,7 @@ async def test_a_short_outage_is_retried(http: httpx.AsyncClient) -> None:
             httpx.Response(503),
             httpx.ConnectTimeout("slow"),
             httpx.Response(429),
-            *[httpx.Response(200, json=[])] * 3,
+            *[httpx.Response(200, json=[])] * 4,
         ]
     )
     assert set(await register(http).fetch([1])) == {1}
@@ -233,7 +336,7 @@ async def test_an_answer_that_makes_no_sense_is_not_retried(
     route = respx.get(url__startswith=BASE_URL).mock(return_value=answer)
     with pytest.raises(FederalFormatError, match=message):
         await register(http).fetch([1])
-    assert route.call_count <= 3  # once per dataset
+    assert route.call_count <= 4  # once per dataset
 
 
 @pytest.mark.parametrize("count", [0, 51])

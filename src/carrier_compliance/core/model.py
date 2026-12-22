@@ -24,6 +24,15 @@ class FilingKind(StrEnum):
     BOND = "bond"
 
 
+class PreviousStatus(StrEnum):
+    """What the register that was closed in May 2026 last said about hauling freight for
+    others."""
+
+    AUTHORIZED = "authorized"
+    NOT_AUTHORIZED = "not_authorized"
+    UNKNOWN = "unknown"
+
+
 class CoverageKind(StrEnum):
     AUTO_LIABILITY = "auto_liability"
     CARGO = "cargo"
@@ -105,6 +114,8 @@ class FederalRecord:
     filings: tuple[Filing, ...]
     notices: tuple[SuspensionNotice, ...]
     fetched_at: datetime
+    # A default, because records cached by version 0.1.0 do not have it.
+    previous_status: PreviousStatus = PreviousStatus.UNKNOWN
 
 
 @dataclass(frozen=True, slots=True)

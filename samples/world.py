@@ -13,6 +13,7 @@ OLD_MILL = 99_000_004
 SILVER_CREEK = 99_000_005
 NORTH_FORK = 99_000_006
 TWIN_PINES = 99_000_007
+STONE_BRIDGE = 99_000_008
 UNKNOWN = 99_000_099
 
 INSURER = "Prairie State Insurance Company"
@@ -28,6 +29,7 @@ class FederalData:
     authorities: list[Row] = field(default_factory=list)
     filings: list[Row] = field(default_factory=list)
     notices: list[Row] = field(default_factory=list)
+    previous: list[Row] = field(default_factory=list)
 
 
 def policy_number(usdot_number: int) -> str:
@@ -65,6 +67,18 @@ def build_world(today: date) -> FederalData:
     _filing(data, NORTH_FORK, today, filed=today - timedelta(days=2))
 
     _authority(data, TWIN_PINES, "TWIN PINES TRUCKING LLC", status="Pending", on_file=0)
+
+    # Only the register that was closed in May 2026 lists this one. So it is with most of the real
+    # carriers that were authorized at the time.
+    data.previous.append(
+        {
+            "dot_number": f"{STONE_BRIDGE:08}",
+            "legal_name": "STONE BRIDGE CARRIERS LLC",
+            "common_stat": "A",
+            "contract_stat": "N",
+            "property_chk": "Y",
+        }
+    )
     return data
 
 

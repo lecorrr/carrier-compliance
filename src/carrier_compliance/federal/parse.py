@@ -1,7 +1,7 @@
 """Turns rows of the federal datasets into the domain's vocabulary.
 
-The three datasets are written by different systems: one says "MC1115046" where another says
-"MC-424836", days are "20261225", and amounts are "750000.000000000000000000".
+The datasets are written by different systems: one says "MC99000001" where another says
+"MC-99000001", days are "20261225", and amounts are "750000.000000000000000000".
 """
 
 from collections import defaultdict
@@ -16,6 +16,7 @@ from carrier_compliance.core.model import (
     FederalRecord,
     Filing,
     FilingKind,
+    PreviousStatus,
     SuspensionNotice,
 )
 
@@ -44,35 +45,75 @@ def build_records(
     authorities: Iterable[Row],
     filings: Iterable[Row],
     notices: Iterable[Row],
+    previous: Iterable[Row] | None,
     fetched_at: datetime,
 ) -> dict[int, FederalRecord]:
-    """One record per number asked for. A number the register does not know gets an empty one."""
-    names: dict[int, tuple[str | None, str | None]] = {}
-    authorities_of: defaultdict[int, list[Authority]] = defaultdict(list)
-    filings_of: defaultdict[int, list[Filing]] = defaultdict(list)
-    notices_of: defaultdict[int, list[SuspensionNotice]] = defaultdict(list)
-    for row in authorities:
-        number = _usdot(row)
-        names.setdefault(number, (_optional(row, "legal_name"), _optional(row, "dba_name")))
-        authorities_of[number].append(parse_authority(row))
-    for row in filings:
-        if (filing := parse_filing(row)) is not None:
-            filings_of[_usdot(row)].append(filing)
-    for row in notices:
-        if (notice := parse_notice(row)) is not None:
-            notices_of[_usdot(row)].append(notice)
+    """One record per number asked for, an empty one for a number that no register knows.
+    `previous` holds the rows of the closed register, or None if it could not be read."""
+    authorities_of = _by_number(authorities)
+    filings_of = _by_number(filings)
+    notices_of = _by_number(notices)
+    previous_of = None if previous is None else _by_number(previous, "dot_number")
     return {
-        number: FederalRecord(
-            usdot_number=number,
-            legal_name=names.get(number, (None, None))[0],
-            dba_name=names.get(number, (None, None))[1],
-            authorities=tuple(authorities_of[number]),
-            filings=tuple(filings_of[number]),
-            notices=tuple(notices_of[number]),
-            fetched_at=fetched_at,
+        number: _build_record(
+            number,
+            authorities_of[number],
+            filings_of[number],
+            notices_of[number],
+            None if previous_of is None else previous_of[number],
+            fetched_at,
         )
         for number in usdot_numbers
     }
+
+
+def _by_number(rows: Iterable[Row], column: str = "usdot_number") -> defaultdict[int, list[Row]]:
+    grouped: defaultdict[int, list[Row]] = defaultdict(list)
+    for row in rows:
+        value = _required(row, column)
+        if not value.isdecimal():
+            raise FederalFormatError(f"{column} is {value!r}, not a number")
+        grouped[int(value)].append(row)
+    return grouped
+
+
+def _build_record(
+    number: int,
+    authorities: list[Row],
+    filings: list[Row],
+    notices: list[Row],
+    previous: list[Row] | None,
+    fetched_at: datetime,
+) -> FederalRecord:
+    # The closed register gives a name to a carrier that the current one does not list.
+    names = next(iter(authorities or previous or ()), {})
+    return FederalRecord(
+        usdot_number=number,
+        legal_name=_optional(names, "legal_name"),
+        dba_name=_optional(names, "dba_name"),
+        authorities=tuple(parse_authority(row) for row in authorities),
+        filings=tuple(filing for row in filings if (filing := parse_filing(row)) is not None),
+        notices=tuple(notice for row in notices if (notice := parse_notice(row)) is not None),
+        fetched_at=fetched_at,
+        previous_status=_previous_status(previous),
+    )
+
+
+def _previous_status(rows: list[Row] | None) -> PreviousStatus:
+    if rows is None:
+        return PreviousStatus.UNKNOWN
+    if any(_was_authorized(row) for row in rows):
+        return PreviousStatus.AUTHORIZED
+    return PreviousStatus.NOT_AUTHORIZED
+
+
+def _was_authorized(row: Row) -> bool:
+    """The closed register had two authorities to haul for others, common and contract, each
+    active, inactive or never granted, and said beside them what may be hauled."""
+    statuses = {_required(row, "common_stat"), _required(row, "contract_stat")}
+    if not statuses <= {"A", "I", "N"}:
+        raise FederalFormatError(f"an authority is {sorted(statuses)}, not A, I or N")
+    return "A" in statuses and _flag(row, "property_chk")
 
 
 def parse_authority(row: Row) -> Authority:
@@ -128,13 +169,6 @@ def _authority_kind(description: str) -> AuthorityKind:
     if text == "motor carrier of household goods":
         return AuthorityKind.HOUSEHOLD_GOODS
     return AuthorityKind.OTHER
-
-
-def _usdot(row: Row) -> int:
-    value = _required(row, "usdot_number")
-    if not value.isdecimal():
-        raise FederalFormatError(f"usdot_number is {value!r}, not a number")
-    return int(value)
 
 
 def _docket(row: Row) -> str | None:

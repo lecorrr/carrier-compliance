@@ -23,7 +23,7 @@ from carrier_compliance.core.errors import (
     WorkInProgressError,
 )
 from carrier_compliance.core.events import DomainEvent
-from carrier_compliance.core.model import ComplianceStatus, Finding, Severity
+from carrier_compliance.core.model import ComplianceStatus, Finding, PreviousStatus, Severity
 from carrier_compliance.entrypoints import ops, workers
 from samples.world import HARBOR_POINT, PRAIRIE_WIND
 from tests.integration.conftest import DatabaseUrls, Resources
@@ -41,6 +41,22 @@ async def test_the_newest_federal_record_wins(container: Container, clock: Clock
     await container.records.put(replace(record, fetched_at=clock() - timedelta(minutes=1)))
     assert await container.records.get(PRAIRIE_WIND) == record
     assert await container.records.get(1) is None
+
+
+async def test_a_record_cached_by_version_0_1_0_can_still_be_read(
+    container: Container, table_name: str
+) -> None:
+    """It may be seven days old when the next version starts, and lacks a newer field."""
+    record = (await container.register.fetch([PRAIRIE_WIND]))[PRAIRIE_WIND]
+    await container.records.put(record)
+    table = boto3.client("dynamodb")
+    key = {"pk": {"S": f"USDOT#{PRAIRIE_WIND}"}, "sk": {"S": "RECORD"}}
+    item = table.get_item(TableName=table_name, Key=key)["Item"]
+    body = json.loads(item["body"]["S"])
+    del body["previous_status"]
+    table.put_item(TableName=table_name, Item={**item, "body": {"S": json.dumps(body)}})
+    read = await container.records.get(PRAIRIE_WIND)
+    assert read == replace(record, previous_status=PreviousStatus.UNKNOWN)
 
 
 async def test_check_history_is_paged_by_time(container: Container, clock: Clock) -> None:

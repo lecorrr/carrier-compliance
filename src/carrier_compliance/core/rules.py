@@ -15,6 +15,7 @@ from carrier_compliance.core.model import (
     FederalRecord,
     FilingKind,
     Finding,
+    PreviousStatus,
     Requirements,
     Severity,
     SuspensionNotice,
@@ -58,11 +59,7 @@ def _property_authorities(record: FederalRecord) -> list[Authority]:
 
 def _authority_findings(record: FederalRecord) -> Iterator[Finding]:
     if not record.authorities:
-        yield Finding(
-            "not_registered",
-            Severity.BLOCKING,
-            f"USDOT {record.usdot_number} has no operating authority in the federal register.",
-        )
+        yield _not_listed(record)
         return
     hauling = _property_authorities(record)
     if any(item.is_active for item in hauling):
@@ -93,6 +90,30 @@ def _authority_findings(record: FederalRecord) -> Iterator[Finding]:
             Severity.BLOCKING,
             "It has no authority to haul general freight inside the United States.",
         )
+
+
+def _not_listed(record: FederalRecord) -> Finding:
+    """Being absent proves nothing by itself: the register that replaced another one in May 2026
+    leaves out most carriers of the old one, among them many that are still authorized. It lists a
+    company with all its authorities or not at all."""
+    if record.previous_status is PreviousStatus.NOT_AUTHORIZED:
+        return Finding(
+            "not_registered",
+            Severity.BLOCKING,
+            "Neither the federal register nor the one before it shows an authority to haul "
+            f"freight for USDOT {record.usdot_number}.",
+        )
+    known = (
+        "showed an active authority"
+        if record.previous_status is PreviousStatus.AUTHORIZED
+        else "could not be read"
+    )
+    return Finding(
+        "register_entry_missing",
+        Severity.REVIEW,
+        f"The federal register does not list it. The one before it, closed in May 2026, {known}. "
+        "Look it up at safer.fmcsa.dot.gov before giving it a load.",
+    )
 
 
 def _suspension_findings(record: FederalRecord, today: date) -> Iterator[Finding]:
@@ -247,7 +268,8 @@ def _comparison_findings(
             f'The certificate is for "{certificate.insured_name}"; '
             f'the federal register says "{names[0]}".',
         )
-    if not matches_federal_filing(record, certificate, today):
+    # Without an entry in the register there is no filing to compare with.
+    if record.authorities and not matches_federal_filing(record, certificate, today):
         yield Finding(
             "policy_not_on_federal_file",
             Severity.REVIEW,
