@@ -91,7 +91,7 @@ The role on AWS trusts this repository by its numbers. Ask GitHub for them:
 REPOSITORY=$(gh api repos/{owner}/{repo} --jq '"\(.owner.login)@\(.owner.id)/\(.name)@\(.id)"'); echo "$REPOSITORY"
 ```
 
-It lists the rights it is about to give and asks for a `y`:
+The next command creates the role. It lists the rights it is about to give and asks for a `y`:
 
 ```bash
 npx cdk deploy carrier-compliance-prod-pipeline -c stage=prod -c github_repository="$REPOSITORY"

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.2
+
+Found while preparing the first deployment. On an account like the one it is meant for, it would have
+stopped halfway. `docs/drills.md` has the story.
+
+- Releases do without CodeDeploy, which AWS refuses on its Free plan. CloudFormation itself asks the new
+  version of the API whether it is ready, and moves the traffic only after a yes. The very first release
+  is asked as well. There is no canary any more.
+- `make preflight` shows whether an AWS account can run the stacks, and which steps of the setup are
+  still to do. It changes nothing.
+- The scripts accept `aws login`, the sign-in without a stored key.
+- A first release that fails leaves nothing behind that would stop the next one.
+- An address of the federal portal with a typo stops a function when it starts, not at its first check.
+- An eighth drill: a release with a typo in a setting goes out while a client keeps calling.
+
+There is no migration.
+
 ## 0.1.1
 
 The first `make contract` against the real federal portal failed, and showed that the code took things

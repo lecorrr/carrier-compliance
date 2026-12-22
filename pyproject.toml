@@ -1,6 +1,6 @@
 [project]
 name = "carrier-compliance"
-version = "0.1.1"
+version = "0.1.2"
 description = "Checks US trucking companies for freight brokers: federal operating authority, insurance on file and the certificate they send, at onboarding and every day after"
 readme = "README.md"
 license = "MIT"

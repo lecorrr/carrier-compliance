@@ -1,7 +1,7 @@
 # Drills
 
-`make drill` breaks the local stack in seven ways and checks what a broker and the person on call
-would see. The pipeline runs it on every push. The times below are from a run on 22 December 2026
+`make drill` breaks the local stack in eight ways and checks what a broker and the person on call
+would see. The pipeline runs it on every push. The times below are from a run on 23 December 2026
 on the local stack: the real CDK stacks and code on an AWS emulator, with PostgreSQL 18. They are
 not from AWS.
 
@@ -14,6 +14,7 @@ not from AWS.
 | A customer's webhook answers 503 | One notification comes late, with the same `webhook-id` | Nothing to do: next attempt after 30 s | 31 s |
 | PostgreSQL ends all connections and takes no new ones | 503 "try again" | Nothing to restart once it is back | at once |
 | The process dies between saving a change and announcing it | The notification comes late | The half-hourly run | |
+| A release has a typo in a setting | Nothing: the old version answers every call | Nothing to do: CloudFormation undoes the release | 52 s |
 
 <details>
 <summary>Output of the run</summary>
@@ -21,28 +22,28 @@ not from AWS.
 ```
 federal-outage: The federal data portal is down while a carrier is added.
      0.2 s  portal down, carrier added: the API accepts it as before
-     2.8 s  check put back, next attempt in 60 s: message put back: Motus Carrier - All With History: HTTP 503
+     2.7 s  check put back, next attempt in 60 s: message put back: Motus Insur - All With History: HTTP 503
      2.8 s  the carrier reads 'unchecked', nothing was given up
      2.8 s  portal back
-    63.3 s  checked without help: review
+    63.1 s  checked without help: review
 
 renamed-column: The portal renames a column. Retrying cannot help, and guessing would be worse.
      0.2 s  column renamed, carrier added
-     5.8 s  in the dead-letter queue, where the alarm is: FederalFormatError: usdot_number is missing from a row with [...]
+     5.7 s  in the dead-letter queue, where the alarm is: FederalFormatError: usdot_number is missing from a row with [...]
      5.8 s  the carrier reads 'unchecked' and not 'not registered'
      5.8 s  column name fixed, dead letters replayed
      6.8 s  checked: review
 
 poison-message: Something that is not a check request lands in the queue.
      0.3 s  a broken message sent, then a carrier added
-     0.9 s  the carrier is checked as usual: review
-     5.9 s  the broken one is in the dead-letter queue after attempts [1, 2, 3, 4, 5]
-     5.9 s  looked at and dropped
+     2.9 s  the carrier is checked as usual: review
+     6.4 s  the broken one is in the dead-letter queue after attempts [1, 2, 3, 4, 5]
+     6.4 s  looked at and dropped
 
 repeated-upload-event: S3 announces the same upload three times. A reading costs money, so it happens once.
      1.3 s  certificate uploaded, read and accepted
-     3.8 s  the same event twice more: both skipped, 'already read'
-     3.9 s  the certificate is unchanged
+     4.3 s  the same event twice more: both skipped, 'already read'
+     4.4 s  the certificate is unchanged
 
 receiver-down: A customer's webhook endpoint answers 503 for a while.
      0.7 s  first attempt answered with 503
@@ -52,22 +53,43 @@ receiver-down: A customer's webhook endpoint answers 503 for a while.
 
 database-down: PostgreSQL ends every connection and accepts no new one.
      0.2 s  database closed: ready answers 503, {'database': 'failing', 'table': 'ok'}
-     0.3 s  the API answers 503 'try_again' and not an error of its own
+     0.2 s  the API answers 503 'try_again' and not an error of its own
      0.8 s  a check fails and goes back to its queue
      0.8 s  database open: the API works again at once, nothing was restarted
 
 crash-after-commit: The process dies after saving a change and before announcing it.
      0.2 s  a saved event that nobody announced
-     0.3 s  the half-hourly job, started by hand here, publishes it
-     0.3 s  it reached the webhook, once
+     2.6 s  the half-hourly job, started by hand here, publishes it
+     2.6 s  it reached the webhook, once
+
+broken-release: A release with a typo in a setting goes out while a client keeps calling.
+    51.6 s  released, refused and undone
+    51.6 s  the new version was asked and said: it stopped with ConfigError: CC_FEDERAL_BASE_URL: Value error, expected http://host or https://host
+    51.6 s  the client called 206 times and always got an answer
+    54.8 s  version 1 still answers, checks work: review
 ```
 
 </details>
 
-Going back a version was tried by hand on the same day: an invented 0.1.1 with one more migration was
-released, then 0.1.0 again. That took 24 seconds, the newer schema stayed, and `make smoke` passed.
+Two more were tried by hand. Going back a version: an invented one with one more migration was released,
+then 0.1.0 again. That took 24 seconds, the newer schema stayed, and `make smoke` passed. And a release
+while the database takes no connections: it was refused, and undone while the database was still closed.
 
 ## What went wrong on the way, and what changed
+
+**The first deployment would have stopped halfway.** *Seen in other people's reports, while finding out
+whether an account on AWS's Free plan is enough.* AWS lists CodeDeploy as included there and refuses it
+all the same, and every release went through CodeDeploy. Now CloudFormation asks the new version itself,
+and `make preflight` asks the account about every service before anything is created. Then `docs/aws.md`
+was followed word by word, with the real AWS CLI and an empty emulator as the account. That showed three
+more:
+
+- The scripts could not use `aws login`, the sign-in without a stored key. boto3 needs an extra package
+  for it.
+- They did not see the region that the page told to set. boto3 does not read `AWS_REGION`.
+- A first release that fails would have kept a log group, and the next attempt would have stopped at
+  "already exists". The emulator forgives that, AWS does not. Now a test looks for anything that would
+  stay.
 
 **Most carriers would have been blocked by mistake.** *Seen in the first `make contract` against the
 real portal.* The test asked for fifty numbers in a row and expected an active carrier among them.

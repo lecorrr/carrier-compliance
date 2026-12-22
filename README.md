@@ -69,7 +69,7 @@ a model. `make` lists the other commands.
 | Infrastructure | Four CDK stacks, least-privilege roles, ten alarms that each open a page of the runbook, releases that check the new version before it gets traffic |
 | Pipeline | Every push deploys the real stacks to the emulator, runs the tests, the smoke test and the drills. A tag deploys to AWS without a stored key |
 
-Version 0.1.1 has run on the emulator, and its questions were checked against the real federal
+Version 0.1.2 has run on the emulator, and its questions were checked against the real federal
 portal, which `make contract` repeats. Not yet done: running it on AWS, and measuring how well the
 real model reads (`make evaluate`).
 
