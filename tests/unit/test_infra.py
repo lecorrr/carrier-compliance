@@ -16,6 +16,7 @@ from carrier_compliance.config import build_settings
 from carrier_compliance.services.certificates import READING_LEASE
 from infra.app import build
 from infra.stage import ROOT, Stage, local, production
+from scripts.preflight import QUESTIONS
 
 REPOSITORY = "lecorrr@1/carrier-compliance@2"
 SECRETS = {
@@ -176,6 +177,19 @@ def test_every_alarm_leads_to_a_page_of_the_runbook(templates: dict[str, Templat
         page = alarm["Properties"]["AlarmDescription"].rsplit("#", 1)[1]
         assert page in pages
         assert alarm["Properties"]["AlarmActions"]
+
+
+def test_preflight_asks_about_every_service_the_stacks_use(
+    templates: dict[str, Template],
+) -> None:
+    kinds = {
+        tuple(resource["Type"].split("::"))
+        for template in templates.values()
+        for resource in template.to_json()["Resources"].values()
+    }
+    services = {kind[1] for kind in kinds if kind[0] == "AWS" and kind[1] != "CDK"}
+    assert "Lambda" in services
+    assert services <= set(QUESTIONS)
 
 
 def test_a_new_version_is_asked_before_it_gets_traffic(templates: dict[str, Template]) -> None:

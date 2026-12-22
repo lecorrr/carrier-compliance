@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help env install format check test contract services up down broker smoke drill evaluate bundle secrets deploy
+.PHONY: help env install format check test contract services up down broker smoke drill evaluate bundle preflight secrets deploy
 
 -include .env
 POSTGRES_PORT ?= 55440
@@ -24,6 +24,7 @@ help:
 	@echo "services  only what the tests need: PostgreSQL and the emulator"
 	@echo "format    format and auto-fix lint findings"
 	@echo "bundle    build the Lambda bundle for AWS"
+	@echo "preflight ask AWS whether this account can run the stacks (changes nothing)"
 	@echo "secrets   store what is missing of the secrets on AWS, REPLACE=<name> for a new one"
 	@echo "deploy    bundle and deploy to AWS, migrations included (the pipeline runs this)"
 
@@ -81,6 +82,9 @@ contract:
 
 bundle:
 	uv run python -m scripts.build_lambda --arch arm64
+
+preflight:
+	uv run python -m scripts.preflight
 
 secrets:
 	uv run python -m scripts.put_secrets $(if $(REPLACE),--replace $(REPLACE))
