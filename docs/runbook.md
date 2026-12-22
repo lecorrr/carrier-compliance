@@ -147,6 +147,10 @@ CloudFormation has undone the rest, so there is nothing to repair in a hurry.
    The log group of `release` has every try.
 2. Correct it and release a new version. The migrations of the failed release stay, and the old version
    works with them.
+3. If only a secret was wrong, no new version is needed: `make secrets REPLACE=<name>`, then "Re-run all
+   jobs" on the same run.
+
+At the very first release there is no old version yet. CloudFormation then removes what it had made.
 
 ## Going back to the previous version
 
