@@ -181,10 +181,24 @@ def test_every_alarm_leads_to_a_page_of_the_runbook(templates: dict[str, Templat
 def test_a_new_version_is_asked_before_it_gets_traffic(templates: dict[str, Template]) -> None:
     template = templates["service"]
     (alias,) = resources(template, "AWS::Lambda::Alias").values()
-    rollout = alias["UpdatePolicy"]["CodeDeployLambdaAliasUpdate"]
-    hook = resources(template, "AWS::Lambda::Function")[rollout["BeforeAllowTrafficHook"]["Ref"]]
-    asked = hook["Properties"]["Environment"]["Variables"]["CC_NEW_VERSION"]
-    assert asked == {"Ref": alias["Properties"]["FunctionVersion"]["Fn::GetAtt"][0]}
+    ((name, question),) = resources(template, "Custom::VersionCheck").items()
+    version = alias["Properties"]["FunctionVersion"]["Fn::GetAtt"][0]
+    assert question["Properties"]["Version"] == {"Ref": version}
+    assert name in alias["DependsOn"]
+    # Its name says which version it asks about. A release then adds a question, and undoing the
+    # release deletes it. With one name for all, going back would ask the old version again, and
+    # a closed database would leave the stack stuck halfway.
+    assert version in name
+
+
+def test_the_answer_comes_before_cloudformation_stops_waiting(
+    templates: dict[str, Template], functions: Resources
+) -> None:
+    (question,) = resources(templates["service"], "Custom::VersionCheck").values()
+    asked = functions["carrier-compliance-prod-release"]
+    assert int(question["Properties"]["ServiceTimeout"]) > asked["Timeout"]
+    # One try takes as long as the API may run.
+    assert asked["Timeout"] > 2 * functions["carrier-compliance-prod-api"]["Timeout"]
 
 
 def test_data_survives_its_stack(templates: dict[str, Template]) -> None:

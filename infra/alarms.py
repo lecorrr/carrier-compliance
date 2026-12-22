@@ -91,12 +91,12 @@ class Alarms(Construct):
             meaning="A scheduled job failed at every attempt.",
             page="scheduled-jobs-fail",
         )
-        self.new_version_fails = self._alarm(
-            "NewVersionFails",
+        self._alarm(
+            "ApiCrashes",
             api_alias.metric_errors(period=Duration.minutes(1), statistic="Sum"),
             threshold=1,
-            meaning="The API function crashed. During a release this sends traffic back.",
-            page="a-release-was-rolled-back",
+            meaning="The API function crashed or ran out of time.",
+            page="the-api-function-crashes",
         )
 
     def _alarm(
@@ -108,7 +108,7 @@ class Alarms(Construct):
         meaning: str,
         page: str,
         periods: int = 1,
-    ) -> cloudwatch.Alarm:
+    ) -> None:
         alarm = cloudwatch.Alarm(
             self,
             name,
@@ -120,4 +120,3 @@ class Alarms(Construct):
             alarm_description=f"{meaning} First steps: {_RUNBOOK}#{page}",
         )
         alarm.add_alarm_action(actions.SnsAction(self._topic))
-        return alarm

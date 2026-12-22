@@ -86,7 +86,7 @@ late older message.
 | A message or an upload event arrives twice | Expensive work is claimed in DynamoDB first, with a lease, and is done once |
 | A customer's webhook fails | Seven attempts: after 30 s, 2, 10 and 30 minutes, 2 and 6 hours. Then "gave up" in the delivery log, without an alarm, because it is not ours to repair |
 | PostgreSQL is unreachable | The API answers 503 with `Retry-After`; messages return to their queues |
-| A new version cannot reach its database | It gets no traffic, and the release fails |
+| A new version cannot start, or cannot reach its database | It gets no traffic, and CloudFormation undoes the release |
 
 `docs/drills.md` shows most of these happening.
 
@@ -129,6 +129,10 @@ the gateway limits all callers together to 20 requests a second.
   the event; the queue keeps it, shows how many wait and lets a batch be replayed.
 - **Two at a time per queue.** A new AWS account may run ten functions at once. This leaves room for
   the API.
+- **A new version is asked before it gets traffic, and there is no canary.** CloudFormation puts the
+  question to it (`Custom::VersionCheck`) and moves the traffic only after a yes. With a few requests a
+  minute, a tenth of them on the new version for five minutes would show nothing. CodeDeploy, which
+  does that, is also refused to accounts on AWS's Free plan.
 - **MiniStack as the emulator.** Free, no account, installed from PyPI. LocalStack's image needs an
   account since March 2026.
 

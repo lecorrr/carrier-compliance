@@ -306,7 +306,7 @@ dev = [
     { name = "pytest-asyncio" },
     { name = "respx" },
     { name = "ruff" },
-    { name = "types-boto3", extra = ["cloudformation", "cloudwatch", "codedeploy", "dynamodb", "events", "lambda", "logs", "s3", "sqs", "ssm"] },
+    { name = "types-boto3", extra = ["cloudformation", "cloudwatch", "dynamodb", "events", "lambda", "logs", "s3", "sqs", "ssm"] },
     { name = "uvicorn" },
 ]
 emulator = [
@@ -350,7 +350,7 @@ dev = [
     { name = "pytest-asyncio", specifier = ">=1.5,<2" },
     { name = "respx", specifier = ">=0.23,<0.24" },
     { name = "ruff", specifier = ">=0.17,<0.18" },
-    { name = "types-boto3", extras = ["cloudformation", "cloudwatch", "codedeploy", "dynamodb", "events", "lambda", "logs", "s3", "sqs", "ssm"], specifier = ">=1.44" },
+    { name = "types-boto3", extras = ["cloudformation", "cloudwatch", "dynamodb", "events", "lambda", "logs", "s3", "sqs", "ssm"], specifier = ">=1.44" },
     { name = "uvicorn", specifier = ">=0.54,<0.55" },
 ]
 emulator = [{ name = "ministack", specifier = ">=1.5,<2" }]
@@ -1478,9 +1478,6 @@ cloudformation = [
 cloudwatch = [
     { name = "types-boto3-cloudwatch" },
 ]
-codedeploy = [
-    { name = "types-boto3-codedeploy" },
-]
 dynamodb = [
     { name = "types-boto3-dynamodb" },
 ]
@@ -1519,15 +1516,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/3e/0a/dfd878ae96f0126dacc4df0c44fc2b18a983658d1290d2f1b7ca31f69e47/types_boto3_cloudwatch-1.44.13.tar.gz", hash = "sha256:bbbc99a306cce83f61db4059d7db76637d85425b2ceecea3d2932786d942e408", size = 42815, upload-time = "2026-11-28T01:37:42.123Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/4a/9a/e58cd163759adde6def9bb8d58903014fd710dfba979262c3c8185bfb732/types_boto3_cloudwatch-1.44.13-py3-none-any.whl", hash = "sha256:60644a5f12242c5f1aad92f25c2594a01d8a633faaea20cf46006aff6774b5fe", size = 52374, upload-time = "2026-11-28T01:37:39.956Z" },
-]
-
-[[package]]
-name = "types-boto3-codedeploy"
-version = "1.44.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/bd/28/ddc84fb28763ebbd732bc2ed2373b7dd823073702843e946c4a6a929fa5d/types_boto3_codedeploy-1.44.1.tar.gz", hash = "sha256:92ff63f9ad00d8793665c0cdbcf574f626913b73a4b54752416117bb6099a009", size = 37479, upload-time = "2026-11-11T23:41:42.119Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/75/9c/b5b6a268831c7bc995b51e4b3808eaef50767f956fb027c580007bcbe364/types_boto3_codedeploy-1.44.1-py3-none-any.whl", hash = "sha256:7ac7fb4ad0ee58561c8b0dc1bff022ab159e067b6725b7fba292277b1c39427d", size = 44016, upload-time = "2026-11-11T23:41:40.174Z" },
 ]
 
 [[package]]

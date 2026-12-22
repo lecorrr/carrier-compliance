@@ -122,15 +122,31 @@ The usual cause is the database; see [The API answers with errors](#the-api-answ
 The next run catches up by itself. Only `queue_daily_checks` runs once a day: start it by hand as
 above.
 
-## A release was rolled back
+## The API function crashes
 
-The API function crashed. If a release was under way, all traffic is back on the old version, and
-the deploy workflow has failed.
+It stopped with an error of its own or ran out of time, so the client got an answer from the gateway
+and not from us. One crash is enough to ring this alarm.
 
-1. In the log group of `release`, `new version answered` shows what the new version said about itself.
-2. In the log group of `api`, look for errors since the release.
-3. Without a release under way, a single crash of the function rang this alarm: treat it as
-   [The API answers with errors](#the-api-answers-with-errors).
+1. In the log group of `api`:
+
+   ```
+   filter @message like /Task timed out|Traceback|errorType/ | sort @timestamp desc | limit 20
+   ```
+
+2. If it began with a release, [go back](#going-back-to-the-previous-version) first and look for the
+   cause afterwards.
+3. Otherwise treat it as [The API answers with errors](#the-api-answers-with-errors).
+
+## A release failed
+
+No alarm for this one: the deploy workflow is red. The API has kept its old version, and
+CloudFormation has undone the rest, so there is nothing to repair in a hurry.
+
+1. The log of the deploy job names the resource that failed. If it is `Custom::VersionCheck`, the new
+   version did not show that it reaches its database and its table, and the reason is what it answered.
+   The log group of `release` has every try.
+2. Correct it and release a new version. The migrations of the failed release stay, and the old version
+   works with them.
 
 ## Going back to the previous version
 

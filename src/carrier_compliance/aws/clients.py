@@ -7,7 +7,6 @@ import boto3
 from botocore.config import Config
 
 if TYPE_CHECKING:
-    from types_boto3_codedeploy import CodeDeployClient
     from types_boto3_dynamodb import DynamoDBClient
     from types_boto3_events import EventBridgeClient
     from types_boto3_lambda import LambdaClient
@@ -56,7 +55,3 @@ class AwsClients:
     def functions(self) -> "LambdaClient":
         # Waits for the other function's whole run, a cold start included.
         return boto3.client("lambda", config=_CONFIG.merge(Config(read_timeout=20)))
-
-    @cached_property
-    def deployments(self) -> "CodeDeployClient":
-        return boto3.client("codedeploy", config=_CONFIG)

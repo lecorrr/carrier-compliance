@@ -2,11 +2,9 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-from aws_cdk import CfnOutput, Duration, Stack, TimeZone
+from aws_cdk import CfnOutput, CfnResource, CustomResource, Duration, Stack, TimeZone
 from aws_cdk import aws_apigatewayv2 as apigateway
 from aws_cdk import aws_apigatewayv2_integrations as integrations
-from aws_cdk import aws_cloudwatch as cloudwatch
-from aws_cdk import aws_codedeploy as codedeploy
 from aws_cdk import aws_dynamodb as dynamodb
 from aws_cdk import aws_events as events
 from aws_cdk import aws_events_targets as targets
@@ -100,7 +98,7 @@ class ServiceStack(Stack):
         self._connect_events(announcements[0])
         self._schedule()
         self.http_api = self._expose()
-        alarms = Alarms(
+        Alarms(
             self,
             "Alarms",
             email=stage.alarm_email,
@@ -115,7 +113,7 @@ class ServiceStack(Stack):
                 "orders": self.orders.dead_letters,
             },
         )
-        self._release_gradually(alarms.new_version_fails)
+        self._check_before_traffic()
 
     def _queue(self, name: str, *, timeout_s: int, receives: int) -> tuple[sqs.Queue, sqs.Queue]:
         title = name.title()
@@ -301,23 +299,25 @@ class ServiceStack(Stack):
         CfnOutput(self, "ApiUrl", value=http_api.api_endpoint)
         return http_api
 
-    def _release_gradually(self, alarm: cloudwatch.IAlarm) -> None:
-        """A new version first has to show that it reaches its database and its table. Then it
-        gets a tenth of the traffic for five minutes. If either goes wrong, everything returns
-        to the old version by itself."""
+    def _check_before_traffic(self) -> None:
+        """A new version of the API gets no traffic until it shows that it reaches its database
+        and its table. If it does not, CloudFormation undoes the release."""
         version = self.api.current_version
         check = self._function("release", "release.handler", 60, 256, [])
-        check.add_environment("CC_NEW_VERSION", version.function_arn)
-        version.grant_invoke(check)
-        codedeploy.LambdaDeploymentGroup(
+        self.api.grant_invoke(check)
+        passed = CustomResource(
             self,
-            "Rollout",
-            alias=self.alias,
-            deployment_config=(
-                codedeploy.LambdaDeploymentConfig.CANARY_10_PERCENT_5_MINUTES
-                if self._stage.is_production
-                else codedeploy.LambdaDeploymentConfig.ALL_AT_ONCE
-            ),
-            pre_hook=check,
-            alarms=[alarm],
+            "Passed",
+            resource_type="Custom::VersionCheck",
+            service_token=check.function_arn,
+            service_timeout=Duration.seconds(90),
+            properties={"Version": version.function_arn},
         )
+        # One question per version, and not one that is asked again about each. Undoing a
+        # release then deletes its question. Otherwise it would ask the old version, and with
+        # the database closed the stack would be stuck halfway.
+        question, asked_about = passed.node.default_child, version.node.default_child
+        assert isinstance(question, CfnResource)
+        assert isinstance(asked_about, CfnResource)
+        question.override_logical_id(f"Passed{asked_about.logical_id}")
+        self.alias.node.add_dependency(passed)

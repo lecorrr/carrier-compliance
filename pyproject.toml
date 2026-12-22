@@ -38,7 +38,7 @@ dev = [
     "pytest-asyncio>=1.5,<2",
     "respx>=0.23,<0.24",
     "ruff>=0.17,<0.18",
-    "types-boto3[cloudformation,cloudwatch,codedeploy,dynamodb,events,lambda,logs,s3,sqs,ssm]>=1.44",
+    "types-boto3[cloudformation,cloudwatch,dynamodb,events,lambda,logs,s3,sqs,ssm]>=1.44",
     "uvicorn>=0.54,<0.55",
 ]
 # AWS on this machine, started by scripts/local.py in an environment of its own.

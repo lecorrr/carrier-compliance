@@ -5,8 +5,7 @@ from aws_cdk import Acknowledgment, Stack, Validations
 _ACCEPTED = {
     "AwsSolutions-APIG4": "The application checks every request itself, and a test walks all "
     "routes to prove it. An authorizer at the gateway would be a second set of rules.",
-    "AwsSolutions-IAM4": "Two managed policies: one lets a function write logs, the other lets "
-    "CodeDeploy move an alias between versions.",
+    "AwsSolutions-IAM4": "The one managed policy lets a function write logs.",
     "AwsSolutions-IAM5": "The wildcards are object keys below certificates/, function versions, "
     "traces, which cannot be named in advance, and the roles of cdk bootstrap, held to their tag.",
     "AwsSolutions-L1": "Python 3.13 is what the tests run on. Lambda supports it until 2029.",
